@@ -7,6 +7,7 @@
 #include "McpToolHandlers.h"
 #include "McpMapImage.h"
 #include "McpBridge.h"
+#include "McpChatGame.h"
 #include "McpDiplomacy.h"
 #include "CvGame.h"
 #include "CvPlayer.h"
@@ -192,13 +193,7 @@ MCP_TOOL(ToolStatus)
 	o["ai_processing"] = J(AiProcessing());
 	o["end_turn_blocking"] = J(EndTurnBlockingText(me));
 	o["units_needing_orders"] = J(me->GetCountReadyUnits());
-	std::vector<std::string> chat = McpBridge::Get().TakeChat((int)me->GetID());
-	if(!chat.empty())
-	{
-		JArr messages;
-		for(size_t i = 0; i < chat.size(); ++i) messages.push_back(J(chat[i]));
-		o["messages_from_your_teammate"] = JVal(messages);
-	}
+	McpChatAddMessages((int)me->GetID(), o);
 	if(McpSeatOnScreen())
 	{
 		o["seat"] = J("none claimed: you act for the human's own civilization");
@@ -1108,12 +1103,19 @@ MCP_TOOL(ToolChat)
 	CvPlayer* me = Me(err);
 	if(!me) return JVal();
 	std::string text = ArgStr(args, "text");
-	if(text.empty()) { err = "text is required"; return JVal(); }
-	if(McpSeatOnScreen() || !McpOnScreenTeam(me->GetID())) { err = "chat is for a seat with a human teammate; you have none"; return JVal(); }
-	McpBridge::Get().ReplyChat(text);
-	JObj o;
-	o["ok"] = J(true);
-	return JVal(o);
+	if(text.find_first_not_of(" \t\r\n") == std::string::npos) { err = "text is required"; return JVal(); }
+	if(McpSeatOnScreen()) { err = "you play the human's own civilization: speak to the others with say"; return JVal(); }
+	return McpChatSay((int)me->GetID(), "human", text, "", err);
+}
+
+MCP_TOOL(ToolSay)
+{
+	if(!RequireIdentity(err)) return JVal();
+	CvPlayer* me = Me(err);
+	if(!me) return JVal();
+	std::string to = ArgStr(args, "to"), words = ArgStr(args, "words");
+	if(to.empty() || words.empty()) { err = "to and words are required: to is a civilization, several joined by commas, human, or all"; return JVal(); }
+	return McpChatSay((int)me->GetID(), to, words, ArgStr(args, "name"), err);
 }
 
 MCP_TOOL(ToolMapImage)
@@ -1157,7 +1159,7 @@ namespace
 		  "Current turn, who you are, whether it is your turn, and what blocks ending it. Cheap; call it freely.",
 		  SCHEMA_EMPTY, ToolStatus, LOG_NONE, false },
 		{ "wait_for_my_turn",
-		  "Blocks until it is your turn, a new request from another leader arrives, or your human teammate messages you (25 seconds by default; timeout_seconds sets another limit, up to 55), then returns status. Call it again if is_my_turn is still false.",
+		  "Blocks until it is your turn, a new request from another leader arrives, or a player writes to you in the Message Center (25 seconds by default; timeout_seconds sets another limit, up to 55), then returns status. Call it again if is_my_turn is still false.",
 		  "{\"type\":\"object\",\"properties\":{\"timeout_seconds\":{\"type\":\"number\"}}}", ToolStatus, LOG_NONE, true },
 		{ "briefing",
 		  "Start every turn with this: what happened since your last turn, game messages you must acknowledge, decisions waiting for you, nearby enemies, economy warnings, and a diplomacy snapshot. Events from last turn that a briefing for this civilization showed during that turn, even to a session before yours, are left out; since_turn shows every event from that turn on.",
@@ -1335,7 +1337,7 @@ namespace
 		  "Decide a city's fate or status: annex, puppet, raze, stop_razing or liberate (right after a capture, give the city back to the civilization that founded it, if you took it from someone else).",
 		  "{\"type\":\"object\",\"properties\":{\"city_id\":{\"type\":\"integer\"},\"task\":{\"type\":\"string\"}},\"required\":[\"city_id\",\"task\"]}", ToolCityTask, LOG_CITY, false },
 		{ "set_identity",
-		  "Name yourself; call it first on every connection. provider is your maker's product (Claude, ChatGPT, Gemini), model your model family (Opus, Fable, GPT) and version its version (5.5). The game shows it after your leader's name, e.g. Dido (Claude Opus 5.5), and, while you are the only model in the game, on the log button.",
+		  "Name yourself; call it first on every connection. provider is your maker's product (Claude, ChatGPT, Gemini), model your model family (Opus, Fable, GPT) and version its version (5.5). The game shows it after your leader's name, e.g. Dido (Claude Opus 5.5), and, while you are the only model in the game, in the Message Center's AI Log.",
 		  "{\"type\":\"object\",\"properties\":{\"provider\":{\"type\":\"string\"},\"model\":{\"type\":\"string\"},\"version\":{\"type\":\"string\"}},\"required\":[\"provider\",\"model\",\"version\"]}", ToolSetIdentity, LOG_TURN, false },
 		{ "take_seat",
 		  "Play a computer-controlled civilization in a shared game: it becomes a human seat for you at the human's difficulty, and the game's AI stops acting for it. The human on screen tells you which civilization, or civ=teammate or civ=opponent to have the game pick one; claim it during their turn. Also takes back a seat from status.seats_waiting_for_a_player (civ=opponent takes the one opponent seat waiting, without naming it). civ=human plays the civilization on screen instead.",
@@ -1353,8 +1355,11 @@ namespace
 		  "Write a line to the in-game log the human can read. Use it for your reasoning and plans each turn: what you see, what you decided and why.",
 		  "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}", ToolLog, LOG_NONE, false },
 		{ "chat",
-		  "Send a message to your human teammate. It appears in their in-game log window, where they also write to you. Only a seat on the human's team can use it.",
+		  "Send a message to the human, as say with to=human.",
 		  "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}", ToolChat, LOG_NONE, false },
+		{ "say",
+		  "Speak to other players in the game's Message Center: to is a civilization (or its leader), several joined by commas for a group chat, human, or all for the whole table. The same members always share one chat; name gives a new group a name. Every member reads it in messages on their next status or wait, and a waiting player is woken. Only civilizations a model plays read chat: speak to the game's own AI through diplomacy.",
+		  "{\"type\":\"object\",\"properties\":{\"to\":{\"type\":\"string\"},\"words\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"}},\"required\":[\"to\",\"words\"]}", ToolSay, LOG_NONE, false },
 		{ "economic_overview",
 		  "The Economic Overview screen: where gold comes from and where it goes each turn (cities, trade routes, diplomacy; unit upkeep and supply, building and improvement upkeep), and your strategic and luxury resources with totals, amounts in use and amounts available.",
 		  SCHEMA_EMPTY, ToolEconomicOverview, LOG_NONE, false },

@@ -55,7 +55,7 @@ hand_over = %(hand_over)s
 [[steps]]
 log = "Lua.log"
 has = "left the leader screen for the model"
-what = "the AI Log left a leader screen for the model"
+what = "the plugin's UI left a leader screen for the model"
 """
 # Checks of the screen the scenario leaves, which a game played on with --hold no longer shows.
 CLOSED_CHECKS_TOML = """
@@ -150,6 +150,23 @@ def staged_save():
         if ours:
             with contextlib.suppress(FileNotFoundError):
                 os.remove(staged)
+
+
+@contextlib.contextmanager
+def staged_chats():
+    """The test game's Message Center chats, which the checks write in the player's MCP folder. Only the test save has
+    this game, so chats already there are a cut-short run's, and are removed before the run as well as after."""
+    mcp = os.path.join(files.user_folder(), "MCP")
+    folder = os.path.join(mcp, mcp_checks.TEST_GAME_ID)
+    shutil.rmtree(folder, ignore_errors=True)
+    ours_mcp = not os.path.exists(mcp) or not os.listdir(mcp)
+    try:
+        yield
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        if ours_mcp:
+            with contextlib.suppress(OSError):
+                os.rmdir(mcp)
 
 
 def screenshot():
@@ -254,7 +271,7 @@ def main(argv):
             f.write(CHECKS_TOML % {"mod": toml_text(mod), "save": toml_text(STAGED), "hand_over": toml_text(HAND_OVER)})
             if not hold:
                 f.write(CLOSED_CHECKS_TOML)
-        with staged_save():
+        with staged_save(), staged_chats():
             results, code = run_checker(checks_file, folder, hold)
     finally:
         shutil.rmtree(folder, ignore_errors=True)

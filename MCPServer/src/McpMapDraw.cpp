@@ -2,14 +2,13 @@
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
-#include <shlobj.h>
 #include <cstdio>
 #include <cmath>
 #include <algorithm>
 #include "McpMapDraw.h"
+#include "McpFiles.h"
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "ole32.lib")
-#pragma comment(lib, "shell32.lib")
 
 namespace
 {
@@ -358,11 +357,8 @@ std::string McpDrawHexMapPng(const std::vector<McpMapHex>& hexes, const std::vec
 
 void McpSaveMapCopy(const std::string& png)
 {
-	char path[MAX_PATH];
-	if(FAILED(SHGetFolderPathA(NULL, CSIDL_PERSONAL, NULL, 0, path))) return;
-	std::string file = std::string(path) + "\\My Games\\Sid Meier's Civilization 5\\Logs\\map_image_last.png";
-	FILE* f = NULL;
-	if(fopen_s(&f, file.c_str(), "wb") == 0 && f) { fwrite(png.data(), 1, png.size(), f); fclose(f); }
+	std::string folder = McpGameUserFolder();
+	if(!folder.empty()) McpWriteFile(folder + "\\Logs\\map_image_last.png", png, false);
 }
 
 void McpShutdownMapDraw()

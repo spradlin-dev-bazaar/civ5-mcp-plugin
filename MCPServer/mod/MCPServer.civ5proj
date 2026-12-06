@@ -8,7 +8,7 @@
     <ModVersion>5</ModVersion>
     <Stability>Experimental</Stability>
     <Teaser>Runs a local MCP server so an AI model can play Civilization V.</Teaser>
-    <Description>Runs an MCP server on this PC at http://127.0.0.1:7676/mcp. An AI model connected through an MCP client on the same PC, such as Claude Code, can play your civilization, a teammate or an opponent. Adds an AI Log button that shows what it is doing. Single player only. It is a plugin for the Bazaar Multi-DLL Mod Loader, which needs Bazaar - VMC Bootstrap (required); the game won't turn this mod on without both. Requires Bazaar 0.5.0 or newer. This is MCP Server for Bazaar 0.3.5, built with the Bazaar 0.5.3 SDK.</Description>
+    <Description>Runs an MCP server on this PC at http://127.0.0.1:7676/mcp. An AI model connected through an MCP client on the same PC, such as Claude Code, can play your civilization, a teammate or an opponent. Adds a Message Center button, where you can chat with the AIs and see what the AIs on your team are doing. Single player only. It is a plugin for the Bazaar Multi-DLL Mod Loader, which needs Bazaar - VMC Bootstrap (required); the game won't turn this mod on without both. Requires Bazaar 0.5.0 or newer. This is MCP Server for Bazaar 0.3.5, built with the Bazaar 0.5.3 SDK.</Description>
     <Authors>maddachshund (spradlin-dev)</Authors>
     <SpecialThanks>
     </SpecialThanks>
@@ -61,9 +61,15 @@
     <ModContent>
       <Content>
         <Type>InGameUIAddin</Type>
-        <Name>AI Log</Name>
-        <Description>Shows what the AI player is doing</Description>
-        <FileName>LLMLog.xml</FileName>
+        <Name>Message Center</Name>
+        <Description>Write to the AI players, one to one or in groups, and read the AI Log.</Description>
+        <FileName>MessageCenter.xml</FileName>
+      </Content>
+      <Content>
+        <Type>InGameUIAddin</Type>
+        <Name>MCP Server UI</Name>
+        <Description>Relays the game's popups and leader screens to the AI players.</Description>
+        <FileName>MCPServerUI.xml</FileName>
       </Content>
     </ModContent>
     <ModProperties>
@@ -89,13 +95,89 @@
       <SubType>Lua</SubType>
       <ImportIntoVFS>False</ImportIntoVFS>
     </Content>
-    <Content Include="LLMLog.lua">
+    <Content Include="MCPServerUI.lua">
       <SubType>Lua</SubType>
       <ImportIntoVFS>False</ImportIntoVFS>
     </Content>
-    <Content Include="LLMLog.xml">
+    <Content Include="MCPServerUI.xml">
       <SubType>Lua</SubType>
       <ImportIntoVFS>False</ImportIntoVFS>
+    </Content>
+    <Content Include="MessageCenter.lua">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>False</ImportIntoVFS>
+    </Content>
+    <Content Include="MessageCenter.xml">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>False</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_btn.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_bub.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_chat.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_check.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_check_on.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_close.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_field.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_ghost.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_glow.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_mine.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_note.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_pane.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_pill.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_plus.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_shield.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_tick.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
+    </Content>
+    <Content Include="mc_win.dds">
+      <SubType>Lua</SubType>
+      <ImportIntoVFS>True</ImportIntoVFS>
     </Content>
     <Content Include="LICENSE.txt">
       <SubType>Lua</SubType>

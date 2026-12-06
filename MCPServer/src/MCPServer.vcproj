@@ -59,6 +59,22 @@
 			>
 		</File>
 		<File
+			RelativePath=".\McpChatGame.cpp"
+			>
+		</File>
+		<File
+			RelativePath=".\McpChatGame.h"
+			>
+		</File>
+		<File
+			RelativePath=".\McpChatRoom.cpp"
+			>
+		</File>
+		<File
+			RelativePath=".\McpChatRoom.h"
+			>
+		</File>
+		<File
 			RelativePath=".\McpCity.cpp"
 			>
 		</File>
@@ -96,6 +112,14 @@
 		</File>
 		<File
 			RelativePath=".\McpEspionage.cpp"
+			>
+		</File>
+		<File
+			RelativePath=".\McpFiles.cpp"
+			>
+		</File>
+		<File
+			RelativePath=".\McpFiles.h"
 			>
 		</File>
 		<File

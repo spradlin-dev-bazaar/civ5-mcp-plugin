@@ -23,6 +23,7 @@ MCP_TOOL(ToolSetResearch);
 MCP_TOOL(ToolEndTurn);
 MCP_TOOL(ToolLog);
 MCP_TOOL(ToolChat);
+MCP_TOOL(ToolSay);
 MCP_TOOL(ToolAcknowledgeMessages);
 MCP_TOOL(ToolGameSettings);
 MCP_TOOL(ToolMods);

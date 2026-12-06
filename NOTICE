@@ -3,7 +3,7 @@ This repository contains code from four sources. The MIT licence in LICENSE cove
 1. Game source code from the Civilization V SDK, copyright Firaxis Games and Take-Two Interactive, all rights reserved: CvDealAI::DoHumanDemand, which MCPServer/src/McpDemand.cpp copies. It is used under the SDK's terms for making mods and is not covered by the MIT licence.
 2. whoward69's DLL-VMC: his changes to that function, in the same file. Used under his terms: it is never sold or used to make money. Not covered by the MIT licence.
 3. picojson, in MCPServer/src/picojson.h, copyright Cybozu Labs, Inc. and Kazuho Oku, under the two-clause BSD licence copied below.
-4. Everything else in this repository, written by spradlin-dev, including this project's changes to McpDemand.cpp: MIT, see LICENSE. McpDemand.cpp as a whole is still covered by 1 and 2.
+4. Everything else in this repository, under the MIT licence in LICENSE. spradlin-dev wrote it, except the Message Center, which USS-Mundi wrote in his fork of this project (https://github.com/USS-Mundi/civ5-mcp-plugin) and this project adapted: MCPServer/mod/MessageCenter.lua and MessageCenter.xml, the mc_*.dds pictures, MCPServer/src/McpChatRoom.cpp, McpChatGame.cpp and McpFiles.cpp with their headers, and tests/chat_room_test.cpp. This project's changes to McpDemand.cpp are under the MIT licence too, but McpDemand.cpp as a whole is still covered by 1 and 2.
 
 Because parts 1 and 2 may not be sold, the mod as a whole may not be sold either.
 

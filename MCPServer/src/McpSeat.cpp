@@ -325,17 +325,6 @@ void McpNoteOrdersCancelled(CvUnit* u, CivOrdersCancelledReason reason)
 	McpBridge::Get().NotePopup(u->getOwner(), MCP_POPUP_TEXT, 0, 0, 0, false, text, false);
 }
 
-std::vector<PlayerTypes> McpTeammateSeats()
-{
-	std::vector<PlayerTypes> out;
-	for(int i = 0; i < MAX_MAJOR_CIVS; ++i)
-	{
-		PlayerTypes e = (PlayerTypes)i;
-		if(McpIsSeat(e) && McpOnScreenTeam(e) && GET_PLAYER(e).isAlive()) out.push_back(e);
-	}
-	return out;
-}
-
 bool McpAnySeatAlive()
 {
 	for(int i = 0; i < MAX_MAJOR_CIVS; ++i)

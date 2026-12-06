@@ -8,8 +8,7 @@ struct McpIdentity;
 struct McpSession;
 class CvUnit;
 
-// Reads the game's slot data without a lock. Game thread only, except McpTeammateSeats and
-// McpSeatLabel, which the AI Log window also calls from the UI thread.
+// Reads the game's slot data without a lock. Game thread only.
 
 // A seat is a human slot that take_seat made out of a computer slot in a single-player
 // game; several models can each hold one. A seat is never the player on screen, so the
@@ -67,8 +66,6 @@ void McpBindSeatLabel(PlayerTypes e, const std::string& label);
 // Game thread. True when e is the player on screen or on its team (also when nobody is on screen).
 // After the human's elimination the screen is an observer; its team stays the eliminated one's.
 bool McpOnScreenTeam(PlayerTypes e);
-// The living seats on the on-screen player's team: the ones the human can chat with.
-std::vector<PlayerTypes> McpTeammateSeats();
 
 // Game thread, from CvPlayer::setAlive just before a dead player's slot is closed. When the
 // player on screen dies while a seat lives on, the screen moves to a free observer slot the way

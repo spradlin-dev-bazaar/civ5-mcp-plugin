@@ -99,6 +99,7 @@ TOOLS = [
     "testing_mode",
     "log",
     "chat",
+    "say",
     "economic_overview",
     "trade_routes",
     "military_overview",
@@ -152,7 +153,9 @@ FREE_CHOICES = (
     "local p = Players[%d] p:ChangeNumFreeGreatPeople(1) p:SetNumFreeTechs(1) p:ChangeNumFreePolicies(1)"
     " p:SetHasPolicy(GameInfoTypes.POLICY_REFORMATION, true)" % DENMARK
 )
-HUMAN_CHAT_TO_INDIA = 'Game.LLMChat(%d, "mcp_checks: India, hold the line near Rostov.")' % INDIA
+HUMAN_CHAT_TO_INDIA = 'Game.MCSend({"p%d"}, "mcp_checks: India, hold the line near Rostov.")' % INDIA
+# The test save keeps the plugin's id for its game, which names the folder the game's Message Center chats go in.
+TEST_GAME_ID = "civ5-game-7f1531d2-dcbb-4432-9669-a467b33ef2f2"
 # A capture from someone other than the city's founder, the case where the game offers liberation.
 MOSCOW_TAKEN_FROM_POLAND = (
     "local p = Map.GetPlot(%(x)d, %(y)d)"
@@ -473,6 +476,7 @@ def naming(c):
 def turn_150_status(c):
     s = c.answers("status", "status")
     c.equal("the save plays Denmark", s["civilization"], "Denmark")
+    c.equal("the save keeps its game id", s["game_id"], TEST_GAME_ID)
     c.equal("Denmark is player 2", s["player_id"], 2)
     c.equal("it is turn 150", s["turn"], 150)
     c.equal("it is Denmark's turn", s["is_my_turn"], True)
@@ -877,7 +881,7 @@ def refusals(c):
     c.refuses("unit_options of a unit that is not there", "unit_options", "no unit with that id", unit_id=99999)
     c.refuses("make_peace when not at war", "make_peace", "not at war", civ="Russia", preview_only=True)
     c.refuses("declare_war on a teammate", "declare_war", "you cannot declare war on them right now", civ="India")
-    c.refuses("chat from the civilization on screen", "chat", "seat with a human teammate", text="hello")
+    c.refuses("chat from the civilization on screen", "chat", "speak to the others with say", text="hello")
     c.refuses(
         "end_turn while a city builds nothing",
         "end_turn",
@@ -2006,19 +2010,104 @@ def turn_172_seats_taken(c):
     c.equal("three opponents are left to play", status["opponent_civs_you_could_play"], 3)
     humans = {civ["civilization"] for civ in c.answers("diplomacy", "diplomacy")["civilizations"] if civ.get("human")}
     c.equal("the game counts both seats as human", humans, {"India", "Russia"})
-    russia.refuses("chat from the opponent", "chat", "a human teammate; you have none", text="mcp_checks: hello.")
+    russia.answers("chat from the opponent", "chat", text="mcp_checks: hello.")
     india.answers("chat from the teammate", "chat", text="mcp_checks: India here, ready.")
+    said = india.answers("say to Russia's seat", "say", to="Russia", words="mcp_checks: India to Russia.")
+    india.equal("India's first line wakes Russia's seat", said["woken"], ["Russia"])
+    said = india.answers("say to Russia's seat again", "say", to="Russia", words="mcp_checks: India again.")
+    india.equal("a second line within two minutes wakes no one", said["woken"], [])
+    woke, took = timed_wait(russia, "Russia", 20)
+    russia.check("India's line ends Russia's wait at once", took < 10, "it took %.1f s" % took)
+    russia.equal(
+        "India's lines reach Russia's seat",
+        [(m["from"], m["words"]) for m in woke.get("messages", [])],
+        [("India", "mcp_checks: India to Russia."), ("India", "mcp_checks: India again.")],
+    )
+    _, took = timed_wait(russia, "Russia", 3)
+    russia.check("the wake is spent once Russia has read its lines", took > 2, "it returned after %.1f s" % took)
+    unmet = game_lua(
+        "for i = 0, GameDefines.MAX_CIV_PLAYERS - 1 do local p = Players[i]"
+        " if p ~= nil and p:IsAlive() and not Teams[Game.GetActiveTeam()]:IsHasMet(p:GetTeam()) then"
+        " print(p:GetCivilizationShortDescription()) end end"
+    )
+    c.check("the save has a player Denmark has not met", unmet, "Denmark has met every player")
+    if unmet:
+        india.refuses(
+            "say to a player Denmark's team has not met finds nobody of that name",
+            "say",
+            r"Nobody at the table is called '%s'\. You can write to: Russia, human, all\." % re.escape(unmet[0]),
+            to=unmet[0],
+            words="mcp_checks: are you there?",
+        )
+    said = russia.answers("say to India's seat", "say", to="India", words="mcp_checks: Russia to India.")
+    russia.equal("Russia's line wakes India's seat", said["woken"], ["India"])
+    india.equal(
+        "Russia's line reaches India's seat",
+        [(m["from"], m["words"]) for m in india.answers("status after Russia's line", "status").get("messages", [])],
+        [("Russia", "mcp_checks: Russia to India.")],
+    )
     game_lua(HUMAN_CHAT_TO_INDIA)
+    woke, took = timed_wait(india, "India", 20)
+    india.check(
+        "the human's message ends the teammate's wait at once, though a model woke it moments ago",
+        took < 10,
+        "it took %.1f s" % took,
+    )
     india.equal(
         "the human's message reaches the teammate",
-        india.answers("status after the human's message", "status").get("messages_from_your_teammate"),
-        ["turn 172: mcp_checks: India, hold the line near Rostov."],
+        [(m["from"], m["turn"], m["words"]) for m in woke.get("messages", [])],
+        [("the human", 172, "mcp_checks: India, hold the line near Rostov.")],
     )
-    india.equal(
-        "the message reaches the teammate once",
-        india.answers("status again", "status").get("messages_from_your_teammate"),
-        None,
+    india.equal("the message reaches the teammate once", india.answers("status again", "status").get("messages"), None)
+
+
+def timed_wait(c, civ, seconds):
+    started = time.monotonic()
+    status = c.answers(
+        "wait_for_my_turn for %s (%d s at most)" % (civ, seconds), "wait_for_my_turn", timeout_seconds=seconds
     )
+    return status, time.monotonic() - started
+
+
+def message_center_lua(code):
+    """The lines code printed in the Message Center window's own Lua state, which the game names after the file's path
+    in the installed mod's folder."""
+    port = tuner.Tuner()
+    port.connect(10)
+    try:
+        names = {name for _, name in port.states() if name.endswith("\\MessageCenter")}
+        if len(names) != 1:
+            raise tuner.TunerError("the game has %d Message Center Lua states, not one" % len(names))
+        return port.run(names.pop(), code)
+    finally:
+        port.close()
+
+
+def turn_172_message_center(c):
+    opened = message_center_lua(
+        "Open() print(tostring(Controls.LogScroll:IsHidden()) .. ' ' .. tostring(Controls.FiltersButton:IsHidden())"
+        " .. ' ' .. tostring(Controls.ChatScroll:IsHidden()))"
+    )
+    c.equal("the Message Center opens on the AI Log, with its filters", opened, ["false false true"])
+    chat = message_center_lua(
+        'SelectChat(Game.MCChatId({"p%d"}), {"p%d"}) RefreshAll()'
+        " print(tostring(Controls.ChatScroll:IsHidden()) .. ' ' .. tostring(Controls.Empty:IsHidden())"
+        " .. ' ' .. tostring(Controls.LogScroll:IsHidden()) .. ' ' .. tostring(Controls.MembersButton:IsHidden()))"
+        % (INDIA, INDIA)
+    )
+    c.equal("the chat with India shows its lines in place of the log", chat, ["false true true false"])
+    listed = message_center_lua(
+        "local ids = {} for _, chat in ipairs(Game.MCChats()) do table.insert(ids, chat.Id) end"
+        " table.sort(ids) print(table.concat(ids, ' '))"
+        ' local want = { Game.MCChatId({"p%d"}), Game.MCChatId({"p%d"}) } table.sort(want) print(table.concat(want, " "))'
+        % (INDIA, RUSSIA)
+    )
+    c.check(
+        "the human's chats are those with India and with Russia, never India's with Russia",
+        len(listed) == 2 and listed[0] == listed[1],
+        listed,
+    )
+    message_center_lua("Close()")
 
 
 def turn_172_seats_play(c):
@@ -2332,6 +2421,7 @@ SCENARIO = [
     turn_172_moscow_taken_from_poland,
     turn_172_free_choices,
     turn_172_seats_taken,
+    turn_172_message_center,
     turn_172_seats_play,
     turn_173_with_seats,
     turn_174_with_seats,

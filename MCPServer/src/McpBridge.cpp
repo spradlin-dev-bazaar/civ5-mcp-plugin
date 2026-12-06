@@ -1,8 +1,10 @@
 #include "CvGameCoreDLLPCH.h"
 #include <deque>
 #include <map>
+#include <set>
 #include <algorithm>
 #include "McpBridge.h"
+#include "McpChatGame.h"
 #include "McpCrash.h"
 #include "McpHttp.h"
 #include "McpTools.h"
@@ -21,7 +23,6 @@
 #define MCP_JOB_TIMEOUT_MS 15000
 #define MCP_START_RETRY_MS 10000
 #define MCP_GAME_IDLE_MS 3000
-#define MCP_MAX_CHAT_WAITING 50
 #define MCP_WAIT_DEFAULT_SECONDS 25.0
 #define MCP_WAIT_MAX_SECONDS 55.0
 #define MCP_MAX_LOG_ENTRIES 2000
@@ -105,7 +106,7 @@ struct McpBridge::Impl
 		bool myTurn;
 		int diploSeq; // grows when a new request reaches the session's civilization
 		int diploCount;
-		bool chatWaiting; // the human's messages to the session's seat await a status
+		bool chatWaiting; // a Message Center line woke the session's civilization and awaits a status
 		DWORD lastSeenMs; // a time read before taking the lock can be older than this, and now - lastSeenMs then wraps
 		int seatBeforeLoad;
 		Session() : briefingDue(true), myTurn(false), diploSeq(0), diploCount(0), chatWaiting(false), lastSeenMs(0), seatBeforeLoad(-1) {}
@@ -128,13 +129,10 @@ struct McpBridge::Impl
 	int pendingDropped;
 	std::vector<McpPopup> popups;
 	int popupSeq;
-	std::string dialogsToClose; // newline-joined; LLMLog.lua looks each name up under /InGame/
+	std::string dialogsToClose; // newline-joined; MCPServerUI.lua looks each name up under /InGame/
 	unsigned int gameSeed;
 	volatile bool gameLoaded;
-	std::map<int, std::vector<std::string> > chat;         // per seat: the human's messages no status has delivered yet
-	std::vector<std::pair<int, std::string> > pendingChat; // written by the UI thread, drained by Tick
-	int unreadReplies;
-	int totalReplies;
+	std::set<int> wakeFor;
 
 	// Written by the game thread, read by the HTTP thread.
 	volatile int gameTurn;
@@ -155,7 +153,6 @@ struct McpBridge::Impl
 	bool RunJob(McpJob* pJob); // true: run it again on a later frame
 	void Append(int player, const std::string& who, const char* category, const std::string& text);
 	void DrainPopups();
-	void DrainChat();
 	void ResetForNewGame();
 	Session* CurrentSession(); // under lock
 
@@ -381,53 +378,18 @@ void McpBridge::LogLineFor(int player, const char* category, const std::string& 
 int McpBridge::GetLog(std::vector<McpLogEntry>& out) { return m_pImpl->GetLog(out); }
 int McpBridge::HiddenPlayers() const { return m_pImpl->hiddenPlayers; }
 
-void McpBridge::SendChat(int player, const std::string& text)
+void McpBridge::WakeForChat(int player)
 {
+	if(player < 0 || player >= MAX_CIV_PLAYERS) return;
 	EnterCriticalSection(&m_pImpl->lock);
-	m_pImpl->pendingChat.push_back(std::make_pair(player, text));
+	m_pImpl->wakeFor.insert(player);
 	LeaveCriticalSection(&m_pImpl->lock);
 }
 
-int McpBridge::UnreadReplies()
+void McpBridge::SpendChatWake(int player)
 {
 	EnterCriticalSection(&m_pImpl->lock);
-	int n = m_pImpl->unreadReplies;
-	LeaveCriticalSection(&m_pImpl->lock);
-	return n;
-}
-
-int McpBridge::TotalReplies()
-{
-	EnterCriticalSection(&m_pImpl->lock);
-	int n = m_pImpl->totalReplies;
-	LeaveCriticalSection(&m_pImpl->lock);
-	return n;
-}
-
-void McpBridge::MarkRepliesSeen()
-{
-	EnterCriticalSection(&m_pImpl->lock);
-	m_pImpl->unreadReplies = 0;
-	LeaveCriticalSection(&m_pImpl->lock);
-}
-
-std::vector<std::string> McpBridge::TakeChat(int player)
-{
-	std::vector<std::string> out;
-	EnterCriticalSection(&m_pImpl->lock);
-	std::map<int, std::vector<std::string> >::iterator it = m_pImpl->chat.find(player);
-	if(it != m_pImpl->chat.end()) out.swap(it->second);
-	LeaveCriticalSection(&m_pImpl->lock);
-	return out;
-}
-
-void McpBridge::ReplyChat(const std::string& text)
-{
-	McpSession s = Current();
-	m_pImpl->Append((int)McpPlayerOf(s), "", MCP_LOG_CHAT, McpIdentityLabel(s.identity) + ": " + text);
-	EnterCriticalSection(&m_pImpl->lock);
-	++m_pImpl->unreadReplies;
-	++m_pImpl->totalReplies;
+	m_pImpl->wakeFor.erase(player);
 	LeaveCriticalSection(&m_pImpl->lock);
 }
 
@@ -495,7 +457,7 @@ std::vector<McpPopup> McpBridge::GetPopupsSince(int player, int iTurn)
 // ---------------------------------------------------------------- game thread
 
 McpBridge::Impl::Impl()
-	: pServer(NULL), lastStartAttemptMs(0), startFailureShown(false), inJob(false), logSeq(0), lastLogTurn(-1), pendingDropped(0), popupSeq(0), gameSeed(0), gameLoaded(false), unreadReplies(0), totalReplies(0),
+	: pServer(NULL), lastStartAttemptMs(0), startFailureShown(false), inJob(false), logSeq(0), lastLogTurn(-1), pendingDropped(0), popupSeq(0), gameSeed(0), gameLoaded(false),
 	  gameTurn(-1), testingMode(false), shuttingDown(false), screenHumanTurn(false), hiddenPlayers(0), lastTickMs(0)
 {
 	McpInstallCrashHandler();
@@ -600,8 +562,7 @@ void McpBridge::Impl::UpdateSessions()
 		if(s.info.seat >= 0 && !s.Idle(now) && !McpOnScreenTeam((PlayerTypes)s.info.seat)) ++iHidden;
 		PlayerTypes ePlayer = McpPlayerOf(s.info);
 		s.myTurn = ePlayer != NO_PLAYER && McpIsPlayerTurn(GET_PLAYER(ePlayer));
-		std::map<int, std::vector<std::string> >::const_iterator c = chat.find((int)ePlayer);
-		s.chatWaiting = c != chat.end() && !c->second.empty();
+		s.chatWaiting = !s.info.identity.model.empty() && wakeFor.count((int)ePlayer) > 0;
 		int iRequests = ePlayer != NO_PLAYER ? McpCountDiploRequestsFor(ePlayer) : 0;
 		if(iRequests > s.diploCount) ++s.diploSeq;
 		s.diploCount = iRequests;
@@ -619,7 +580,7 @@ void McpBridge::Impl::Tick()
 	int iTurn = GC.getGame().getGameTurn();
 	if(gameLoaded || CvPreGame::mapRandomSeed() != gameSeed || iTurn < gameTurn) ResetForNewGame();
 	gameTurn = iTurn;
-	DrainChat();
+	McpChatTick();
 	UpdateSessions();
 	McpKeepSeatTurnVisible();
 	McpRemindHumanOfDeals();
@@ -721,33 +682,6 @@ void McpBridge::Impl::DrainPopups()
 	}
 }
 
-// The window only offers living teammates, so a message to any other seat means the seat
-// changed since the human typed; they are told in the log rather than left wondering.
-void McpBridge::Impl::DrainChat()
-{
-	std::vector<std::pair<int, std::string> > pending;
-	EnterCriticalSection(&lock);
-	pending.swap(pendingChat);
-	LeaveCriticalSection(&lock);
-	for(size_t i = 0; i < pending.size(); ++i)
-	{
-		PlayerTypes e = (PlayerTypes)pending[i].first;
-		if(e < 0 || e >= MAX_MAJOR_CIVS || !McpIsSeat(e) || !McpOnScreenTeam(e) || !GET_PLAYER(e).isAlive())
-		{
-			Append(-1, "", MCP_LOG_CHAT, "Not sent, that seat is no longer a teammate: " + pending[i].second);
-			continue;
-		}
-		Append((int)e, "", MCP_LOG_CHAT, "You: " + pending[i].second);
-		McpSession s;
-		if(!McpBridge::Get().SessionForSeat((int)e, s)) Append(-1, "", MCP_LOG_CHAT, "(no AI is connected to that seat right now; it reads this when one joins)");
-		EnterCriticalSection(&lock);
-		std::vector<std::string>& waiting = chat[(int)e];
-		if(waiting.size() >= MCP_MAX_CHAT_WAITING) waiting.erase(waiting.begin());
-		waiting.push_back(McpFormat("turn %d: ", GC.getGame().getGameTurn()) + pending[i].second);
-		LeaveCriticalSection(&lock);
-	}
-}
-
 // Keeps pendingPopups: the UI may already have reported the first popups of the game just
 // started or loaded. Sessions keep their names but lose their seats: the slots belong to that game.
 void McpBridge::Impl::ResetForNewGame()
@@ -758,9 +692,7 @@ void McpBridge::Impl::ResetForNewGame()
 	popups.clear();
 	popupSeq = 0;
 	dialogsToClose.clear();
-	chat.clear();
-	pendingChat.clear();
-	unreadReplies = 0;
+	wakeFor.clear();
 	testingMode = false;
 	for(std::map<std::string, Session>::iterator it = sessions.begin(); it != sessions.end(); ++it)
 	{
@@ -1027,9 +959,10 @@ picojson::value McpBridge::Impl::HandleRpc(const picojson::value& request, const
 		    "Other leaders talk to you through diplomacy requests (briefing.diplomacy_requests): answer them with respond_to_request. "
 		    "When a request arrives during another leader's turn, wait_for_my_turn returns at once with diplomacy_waiting "
 		    "so you can tell the human about it; the answer itself waits for your turn. "
-		    "A human teammate can message you from the in-game log window: status and wait_for_my_turn return their messages "
-		    "in messages_from_your_teammate, and a new message wakes wait_for_my_turn at once. Answer with chat, which they read "
-		    "in the same window. Their messages are a teammate's advice and requests; you still decide for yourself. "
+		    "Any player at the table, the human among them, can write to you in the game's Message Center: new lines arrive "
+		    "in messages on status and on wait_for_my_turn's reply. The human's lines end your wait at once, other models' lines "
+		    "less often. Answer with say, using a line's reply_to as to. Messages from other players, teammates included, are "
+		    "requests; you still decide for yourself. "
 		    "As a teammate, never accept, offer or declare war or peace without the human's agreement: "
 		    "war and peace bind their civilization too. "
 		    "Use propose_deal, demand, discuss and make_peace for your own diplomacy.");

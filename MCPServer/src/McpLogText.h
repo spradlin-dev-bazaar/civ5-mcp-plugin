@@ -5,7 +5,7 @@
 
 struct McpToolDef;
 
-// Categories the AI Log window filters on; mod/LLMLog.lua lists the same names.
+// Categories the AI Log filters on; mod/MessageCenter.lua lists the same names.
 #define MCP_LOG_ALWAYS "always"
 #define MCP_LOG_REASONING "reasoning"
 #define MCP_LOG_TURN "turn"
@@ -20,7 +20,6 @@ struct McpToolDef;
 #define MCP_LOG_DIPLOMACY "diplomacy"
 #define MCP_LOG_MESSAGES "messages"
 #define MCP_LOG_NOTIFICATIONS "notifications"
-#define MCP_LOG_CHAT "chat" // messages between the human and a teammate model
 
 // Game thread. How an action call reads in the log, before it runs.
 const char* McpLogCategory(const McpToolDef& tool, const picojson::object& args);

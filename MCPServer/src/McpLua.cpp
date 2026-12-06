@@ -2,6 +2,7 @@
 #include "CivPluginApi.h"
 #include "McpLua.h"
 #include "McpBridge.h"
+#include "McpChatGame.h"
 #include "McpPopups.h"
 #include "McpSeat.h"
 #include "McpToolSupport.h"
@@ -115,48 +116,147 @@ namespace
 		return 1;
 	}
 
-	//table GetLLMTeammates(); the AI seats on the on-screen player's team, as { Player, Name } entries.
-	// Name is the model's, or the civilization's while no model has named itself on that seat.
-	int lGetLLMTeammates(lua_State* L)
+	void SetString(lua_State* L, const char* key, const std::string& v)
 	{
-		std::vector<PlayerTypes> seats = McpTeammateSeats();
-		lua_createtable(L, (int)seats.size(), 0);
-		for(size_t i = 0; i < seats.size(); ++i)
+		lua_pushlstring(L, v.data(), v.size());
+		lua_setfield(L, -2, key);
+	}
+
+	void SetInt(lua_State* L, const char* key, int v)
+	{
+		lua_pushinteger(L, v);
+		lua_setfield(L, -2, key);
+	}
+
+	void PushLine(lua_State* L, const McpChatLine& l)
+	{
+		lua_createtable(L, 0, 4);
+		SetString(L, "Time", l.time);
+		SetInt(L, "Turn", l.turn);
+		SetString(L, "From", l.from);
+		SetString(L, "Text", l.text);
+	}
+
+	std::vector<std::string> Strings(lua_State* L, int index)
+	{
+		std::vector<std::string> out;
+		if(!lua_istable(L, index)) return out;
+		for(int i = 1; ; ++i)
 		{
-			std::string name = McpSeatLabel(seats[i]);
-			if(name.empty()) name = GET_PLAYER(seats[i]).getCivilizationShortDescription();
-			lua_createtable(L, 0, 2);
-			lua_pushinteger(L, (int)seats[i]);
-			lua_setfield(L, -2, "Player");
-			lua_pushlstring(L, name.data(), name.size());
-			lua_setfield(L, -2, "Name");
+			lua_rawgeti(L, index, i);
+			if(lua_isnil(L, -1)) { lua_pop(L, 1); break; }
+			const char* s = lua_tostring(L, -1);
+			if(s) out.push_back(s);
+			lua_pop(L, 1);
+		}
+		return out;
+	}
+
+	// The Message Center window (MessageCenter.lua). Every call is the human's; McpChatGame keeps the rules.
+
+	//table MCChats(); the chats the human is in, and the whole table: { Id, Members = {tokens}, Name, StartedBy,
+	// StartedTurn, Lines, Unread, LastTurn, Stale, Last = { Time, Turn, From, Text } }.
+	int lMCChats(lua_State* L)
+	{
+		std::vector<McpChatInfo> chats = McpChatHumanChats();
+		lua_createtable(L, (int)chats.size(), 0);
+		for(size_t i = 0; i < chats.size(); ++i)
+		{
+			const McpChatInfo& c = chats[i];
+			lua_createtable(L, 0, 10);
+			SetString(L, "Id", c.id);
+			lua_createtable(L, (int)c.members.size(), 0);
+			for(size_t k = 0; k < c.members.size(); ++k)
+			{
+				lua_pushlstring(L, c.members[k].data(), c.members[k].size());
+				lua_rawseti(L, -2, (int)k + 1);
+			}
+			lua_setfield(L, -2, "Members");
+			SetString(L, "Name", c.name);
+			SetString(L, "StartedBy", c.startedBy);
+			SetInt(L, "StartedTurn", c.startedTurn);
+			SetInt(L, "Lines", c.lines);
+			SetInt(L, "Unread", c.unread);
+			SetInt(L, "LastTurn", c.lastTurn);
+			lua_pushboolean(L, c.stale);
+			lua_setfield(L, -2, "Stale");
+			PushLine(L, c.last);
+			lua_setfield(L, -2, "Last");
 			lua_rawseti(L, -2, (int)i + 1);
 		}
 		return 1;
 	}
 
-	//void LLMChat(int player, string text); the human's message to a teammate seat.
-	int lLLMChat(lua_State* L)
+	//table MCLines(string id, int from); lines from.. of a chat the human is in, { Time, Turn, From, Text }; nil for
+	// any other chat.
+	int lMCLines(lua_State* L)
 	{
-		const int iPlayer = lua_tointeger(L, 1);
-		const char* szText = lua_tostring(L, 2);
-		if(szText && *szText) McpBridge::Get().SendChat(iPlayer, szText);
-		return 0;
+		const char* id = lua_tostring(L, 1);
+		std::vector<McpChatLine> lines;
+		if(!id || !McpChatHumanLines(id, (int)lua_tointeger(L, 2), lines)) { lua_pushnil(L); return 1; }
+		lua_createtable(L, (int)lines.size(), 0);
+		for(size_t i = 0; i < lines.size(); ++i)
+		{
+			PushLine(L, lines[i]);
+			lua_rawseti(L, -2, (int)i + 1);
+		}
+		return 1;
 	}
 
-	//int, int LLMChatUnread(); replies written since the log window was last open, then replies ever.
-	int lLLMChatUnread(lua_State* L)
+	//string MCSend(table members, string text); the human's line to the chat of these members (tokens, or { "all" }),
+	// made on its first line. Returns its id, or nil and why not.
+	int lMCSend(lua_State* L)
 	{
-		lua_pushinteger(L, McpBridge::Get().UnreadReplies());
-		lua_pushinteger(L, McpBridge::Get().TotalReplies());
-		return 2;
+		const char* text = lua_tostring(L, 2);
+		std::string id, err;
+		if(!McpChatHumanSend(Strings(L, 1), text ? text : "", id, err))
+		{
+			lua_pushnil(L);
+			lua_pushlstring(L, err.data(), err.size());
+			return 2;
+		}
+		lua_pushlstring(L, id.data(), id.size());
+		return 1;
 	}
 
-	//void LLMChatSeen();
-	int lLLMChatSeen(lua_State* L)
+	//bool MCName(string id, string name); names a group that has no name yet.
+	int lMCName(lua_State* L)
 	{
-		McpBridge::Get().MarkRepliesSeen();
-		return 0;
+		const char* id = lua_tostring(L, 1);
+		const char* name = lua_tostring(L, 2);
+		lua_pushboolean(L, id && name && McpChatHumanName(id, name));
+		return 1;
+	}
+
+	//bool MCSeen(string id); marks the chat's lines seen.
+	int lMCSeen(lua_State* L)
+	{
+		const char* id = lua_tostring(L, 1);
+		lua_pushboolean(L, id && McpChatHumanSeen(id));
+		return 1;
+	}
+
+	//table MCSeats(); every civilization a model plays or will take back: { Token, Name }.
+	int lMCSeats(lua_State* L)
+	{
+		std::vector<std::pair<std::string, std::string> > seats = McpChatSeats();
+		lua_createtable(L, (int)seats.size(), 0);
+		for(size_t i = 0; i < seats.size(); ++i)
+		{
+			lua_createtable(L, 0, 2);
+			SetString(L, "Token", seats[i].first);
+			SetString(L, "Name", seats[i].second);
+			lua_rawseti(L, -2, (int)i + 1);
+		}
+		return 1;
+	}
+
+	//string MCChatId(table members); the id of the chat of the human and these members.
+	int lMCChatId(lua_State* L)
+	{
+		std::string id = McpChatRoom::IdOf("human", Strings(L, 1));
+		lua_pushlstring(L, id.data(), id.size());
+		return 1;
 	}
 
 	void AddMethod(const CivHostInfo* host, lua_State* L, const char* name, CivLuaFunction fn)
@@ -174,8 +274,11 @@ void McpAddGameMethods(const CivHostInfo* host, lua_State* L)
 	AddMethod(host, L, "LLMTakeLeaderMessage", &lLLMTakeLeaderMessage);
 	AddMethod(host, L, "LLMSetActiveMods", &lLLMSetActiveMods);
 	AddMethod(host, L, "LLMDialogsToClose", &lLLMDialogsToClose);
-	AddMethod(host, L, "GetLLMTeammates", &lGetLLMTeammates);
-	AddMethod(host, L, "LLMChat", &lLLMChat);
-	AddMethod(host, L, "LLMChatUnread", &lLLMChatUnread);
-	AddMethod(host, L, "LLMChatSeen", &lLLMChatSeen);
+	AddMethod(host, L, "MCChats", &lMCChats);
+	AddMethod(host, L, "MCLines", &lMCLines);
+	AddMethod(host, L, "MCSend", &lMCSend);
+	AddMethod(host, L, "MCName", &lMCName);
+	AddMethod(host, L, "MCSeen", &lMCSeen);
+	AddMethod(host, L, "MCSeats", &lMCSeats);
+	AddMethod(host, L, "MCChatId", &lMCChatId);
 }

@@ -1,5 +1,5 @@
 [h1]MCP Server for Bazaar[/h1]
-Play Civilization V with one or more AI models as your teammates or your rivals, or let one play your own civilization while you watch. This mod is a plugin for the Bazaar Multi-DLL Mod Loader. It runs an MCP (Model Context Protocol) server on your PC, so any AI model connected through an MCP client on the same PC can see the game and play it: research, build, fight, trade and talk to the other leaders. An "AI Log" button shows what it is doing each turn.
+Play Civilization V with one or more AI models as your teammates or your rivals, or let one play your own civilization while you watch. This mod is a plugin for the Bazaar Multi-DLL Mod Loader. It runs an MCP (Model Context Protocol) server on your PC, so any AI model connected through an MCP client on the same PC can see the game and play it: research, build, fight, trade and talk to the other leaders. Its Message Center button lets you chat with the AIs and shows what the AIs on your team are doing each turn.
 
 Requires Bazaar 0.5.0 or newer.
 
@@ -28,7 +28,7 @@ Other clients: add an HTTP MCP server at http://127.0.0.1:7676/mcp.
 [*]It names itself, then asks which role you want: your civilization, a teammate, or a secret opponent. A secret opponent's civilization is chosen at random and stays hidden until you meet it.
 [*]To add another AI, start a second MCP client in its own window and ask it to play too. Each AI chooses its own civilization; you can mix teammates and opponents.
 [*]Play your turns as usual. The AI plays its turn after yours and waits for its turn by itself.
-[*]The log window includes a 2-way chat for you to communicate with your teammate LLM without leaving the game. It dings when you receive a message from the LLM.
+[*]In the Message Center you can write to any AI you have met, to a few of them as a group, or to all of them at once. The AIs can write to you and to each other there too. It dings when a message comes for you.
 [/olist]
 
 [h2]Good to know[/h2]
@@ -36,7 +36,7 @@ Other clients: add an HTTP MCP server at http://127.0.0.1:7676/mcp.
 [*]The AI can only connect while a game is loaded (meaning the world map is up).
 [*]The server only listens on your own PC. Nothing in the game is reachable from the internet.
 [*]Saves keep the AI's civilization. After loading a save, start your client again and it picks up where it left off.
-[*]The AI Log shows what the AIs on your team are doing. Nothing an AI did while it was your opponent is ever shown, even if it later joins your team. Its full reasoning stays in its own client window.
+[*]The AI Log, in the Message Center, shows what the AIs on your team are doing. Nothing an AI did while it was your opponent is ever shown, even if it later joins your team. Its full reasoning stays in its own client window.
 [*]Single player only. Multiplayer and hotseat are not supported.
 [*]Bazaar's Plugins screen shows whether this plugin loaded, and why not if it didn't, for example when your Bazaar is too old.
 [*]This mod replaces Local MCP Server DLL, so turn that one off.

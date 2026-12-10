@@ -35,6 +35,7 @@ STAGED = "MCP Server checks"
 # The hand_over step's message: the checker prints it once the game is handed over, and that line starts the MCP checks.
 HAND_OVER = "mcp_checks.py is calling the plugin over MCP."
 SCREENSHOT_SECONDS = 60
+AUTO_END_TURN_ON = re.compile(rb"^(SinglePlayerAutoEndTurnEnabled[ \t]*=[ \t]*)1\b", re.M)
 
 sys.path.insert(0, HERE)
 import mcp_checks  # noqa: E402
@@ -130,6 +131,23 @@ def test_build(folder):
         f.write(marked)
     say("checking the build as test mod version %d" % version)
     return staged
+
+
+def auto_end_turn_off():
+    """Switches the game's Auto End Turn option off, and leaves it off: with it on, the game ends a turn by itself once
+    no unit needs orders, before the checks end it."""
+    path = os.path.join(files.user_folder(), "UserSettings.ini")
+    try:
+        with open(path, "rb") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return
+    off, count = AUTO_END_TURN_ON.subn(rb"\g<1>0", text)
+    if count:
+        with open(path + ".mcp-checks", "wb") as f:
+            f.write(off)
+        os.replace(path + ".mcp-checks", path)
+        say("Auto End Turn was on, so this run switched it off; switch it back on in the game's options when you play")
 
 
 @contextlib.contextmanager
@@ -271,6 +289,7 @@ def main(argv):
             f.write(CHECKS_TOML % {"mod": toml_text(mod), "save": toml_text(STAGED), "hand_over": toml_text(HAND_OVER)})
             if not hold:
                 f.write(CLOSED_CHECKS_TOML)
+        auto_end_turn_off()
         with staged_save(), staged_chats():
             results, code = run_checker(checks_file, folder, hold)
     finally:

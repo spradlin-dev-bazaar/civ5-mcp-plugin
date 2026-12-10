@@ -23,6 +23,8 @@ If `run.py` itself is killed part way, the checker carries on without it. While 
 
 It needs what `bazaar_check\README.md` lists: Python 3.11 or newer, `EnableTuner = 1` and `LoggingEnabled = 1` in the game's `config.ini`, DirectX 11 chosen in Steam, and Bazaar with its VMC Bootstrap installed. Close Civilization V first.
 
+If the game's Auto End Turn option is on, `run.py` switches it off before it starts the game, and leaves it off. With it on, the game ends a turn by itself as soon as no unit needs orders, before the checks end it, and the checks stop there. Switch it back on in the game's options when you play.
+
 The checker loads saves only from your saves folder, so `run.py` copies the test save there as `MCP Server checks` for the run and deletes it afterwards. A copy that was there already is left in place, and a different save of that name stops the run.
 
 ## The test save

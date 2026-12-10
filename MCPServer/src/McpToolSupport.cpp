@@ -164,7 +164,7 @@ namespace McpTool
 
 	bool PolicyChoiceAvailable(CvPlayer* me)
 	{
-		if(me->GetNumFreePolicies() <= 0 && me->getJONSCulture() < me->getNextPolicyCost()) return false;
+		if(me->GetNumFreePolicies() <= 0 && PlayerCulture(*me) < me->getNextPolicyCost()) return false;
 		CvPlayerPolicies* pPolicies = me->GetPlayerPolicies();
 		for(int i = 0; i < GC.getNumPolicyBranchInfos(); ++i)
 			if(!pPolicies->IsPolicyBranchUnlocked((PolicyBranchTypes)i) && pPolicies->CanUnlockPolicyBranch((PolicyBranchTypes)i)) return true;
@@ -172,6 +172,14 @@ namespace McpTool
 			if(!pPolicies->HasPolicy((PolicyTypes)i) && me->canAdoptPolicy((PolicyTypes)i)) return true;
 		return false;
 	}
+
+	int PlayerCulture(const CvPlayer& p) { return p.getJONSCulture(); }
+	int PlayerCulturePerTurn(const CvPlayer& p) { return p.GetTotalJONSCulturePerTurn(); }
+	int PlayerFaith(const CvPlayer& p) { return p.GetFaith(); }
+	int PlayerFaithPerTurn(const CvPlayer& p) { return p.GetTotalFaithPerTurn(); }
+	int PlayerFaithPerTurnFromCities(const CvPlayer& p) { return p.GetFaithPerTurnFromCities(); }
+	int CityCulturePerTurn(const CvCity& c) { return c.getJONSCulturePerTurn(); }
+	int CityFaithPerTurn(const CvCity& c) { return c.GetFaithPerTurn(); }
 
 	const char* TerrainName(TerrainTypes e) { CvTerrainInfo* i = (e != NO_TERRAIN) ? GC.getTerrainInfo(e) : NULL; return i ? i->GetDescription() : ""; }
 	const char* FeatureName(FeatureTypes e) { CvFeatureInfo* i = (e != NO_FEATURE) ? GC.getFeatureInfo(e) : NULL; return i ? i->GetDescription() : ""; }
@@ -887,8 +895,8 @@ namespace McpTool
 		y["production"] = J(c->getYieldRate(YIELD_PRODUCTION, false));
 		y["gold"] = J(c->getYieldRate(YIELD_GOLD, false));
 		y["science"] = J(c->getYieldRate(YIELD_SCIENCE, false));
-		y["culture"] = J(c->getJONSCulturePerTurn());
-		y["faith"] = J(c->GetFaithPerTurn());
+		y["culture"] = J(CityCulturePerTurn(*c));
+		y["faith"] = J(CityFaithPerTurn(*c));
 		o["yields_per_turn"] = JVal(y);
 
 		o["hp"] = J(c->GetMaxHitPoints() - c->getDamage());

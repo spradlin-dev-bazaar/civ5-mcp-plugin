@@ -33,7 +33,7 @@ namespace
 		{
 			int iCost = (eUnit != NO_UNIT) ? c->GetFaithPurchaseCost(eUnit, true) : c->GetFaithPurchaseCost(eBuilding);
 			if(iCost < 1) return "it cannot be bought with faith here (it needs the right belief, or the city's majority religion)";
-			return McpFormat("it costs %d faith and you have %d, or it needs the city to follow your religion", iCost, me->GetFaith());
+			return McpFormat("it costs %d faith and you have %d, or it needs the city to follow your religion", iCost, PlayerFaith(*me));
 		}
 		int iCost = (eUnit != NO_UNIT) ? c->GetPurchaseCost(eUnit) : c->GetPurchaseCost(eBuilding);
 		if(iCost < 0) return "it cannot be bought with gold";
@@ -55,7 +55,7 @@ MCP_TOOL(ToolBuy)
 	bool bFaith = ArgBool(args, "with_faith", false);
 	YieldTypes eYield = bFaith ? YIELD_FAITH : YIELD_GOLD;
 	int iGoldBefore = me->GetTreasury()->GetGold();
-	int iFaithBefore = me->GetFaith();
+	int iFaithBefore = PlayerFaith(*me);
 	if(!c->IsCanPurchase(true, true, eUnit, eBuilding, NO_PROJECT, eYield))
 	{
 		err = "cannot buy that here now: " + PurchaseRefusal(me, c, eUnit, eBuilding, bFaith);
@@ -66,7 +66,7 @@ MCP_TOOL(ToolBuy)
 	JObj o;
 	o["ok"] = J(true);
 	if(!found.substituted.empty()) o["substituted"] = J(found.substituted);
-	if(bFaith) { o["faith_spent"] = J(iFaithBefore - me->GetFaith()); o["faith"] = J(me->GetFaith()); }
+	if(bFaith) { o["faith_spent"] = J(iFaithBefore - PlayerFaith(*me)); o["faith"] = J(PlayerFaith(*me)); }
 	else { o["gold_spent"] = J(iGoldBefore - me->GetTreasury()->GetGold()); o["gold"] = J(me->GetTreasury()->GetGold()); }
 	return JVal(o);
 }

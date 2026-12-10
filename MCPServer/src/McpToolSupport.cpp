@@ -173,13 +173,13 @@ namespace McpTool
 		return false;
 	}
 
-	int PlayerCulture(const CvPlayer& p) { return p.getJONSCulture(); }
-	int PlayerCulturePerTurn(const CvPlayer& p) { return p.GetTotalJONSCulturePerTurn(); }
-	int PlayerFaith(const CvPlayer& p) { return p.GetFaith(); }
-	int PlayerFaithPerTurn(const CvPlayer& p) { return p.GetTotalFaithPerTurn(); }
-	int PlayerFaithPerTurnFromCities(const CvPlayer& p) { return p.GetFaithPerTurnFromCities(); }
-	int CityCulturePerTurn(const CvCity& c) { return c.getJONSCulturePerTurn(); }
-	int CityFaithPerTurn(const CvCity& c) { return c.GetFaithPerTurn(); }
+	int PlayerCulture(const CvPlayer& p) { return p.getJONSCultureTimes100() / 100; }
+	int PlayerCulturePerTurn(const CvPlayer& p) { return p.GetTotalJONSCulturePerTurnTimes100() / 100; }
+	int PlayerFaith(const CvPlayer& p) { return p.GetFaithTimes100() / 100; }
+	int PlayerFaithPerTurn(const CvPlayer& p) { return p.GetTotalFaithPerTurnTimes100() / 100; }
+	int PlayerFaithPerTurnFromCities(const CvPlayer& p) { return p.GetFaithPerTurnFromCitiesTimes100() / 100; }
+	int CityCulturePerTurn(const CvCity& c) { return c.getJONSCulturePerTurnTimes100() / 100; }
+	int CityFaithPerTurn(const CvCity& c) { return c.GetFaithPerTurnTimes100() / 100; }
 
 	const char* TerrainName(TerrainTypes e) { CvTerrainInfo* i = (e != NO_TERRAIN) ? GC.getTerrainInfo(e) : NULL; return i ? i->GetDescription() : ""; }
 	const char* FeatureName(FeatureTypes e) { CvFeatureInfo* i = (e != NO_FEATURE) ? GC.getFeatureInfo(e) : NULL; return i ? i->GetDescription() : ""; }

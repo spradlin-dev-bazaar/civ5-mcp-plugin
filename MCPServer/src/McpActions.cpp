@@ -29,7 +29,7 @@ MCP_TOOL(ToolPolicyOptions)
 	if(!me) return JVal();
 	CvPlayerPolicies* pPolicies = me->GetPlayerPolicies();
 	JObj o;
-	o["culture"] = J(me->getJONSCulture());
+	o["culture"] = J(PlayerCulture(*me));
 	o["next_policy_cost"] = J(me->getNextPolicyCost());
 	o["free_policies"] = J(me->GetNumFreePolicies());
 	o["policies_owned"] = J(pPolicies->GetNumPoliciesOwned(MOD_BUGFIX_DUMMY_POLICIES));
@@ -116,7 +116,7 @@ MCP_TOOL(ToolAdoptPolicy)
 		o["ok"] = J(true);
 		o["result"] = J("policy adopted");
 	}
-	o["culture"] = J(me->getJONSCulture());
+	o["culture"] = J(PlayerCulture(*me));
 	o["next_policy_cost"] = J(me->getNextPolicyCost());
 	return JVal(o);
 }

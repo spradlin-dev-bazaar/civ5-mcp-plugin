@@ -42,11 +42,11 @@ namespace
 	int Science(CvPlayer& p) { return p.GetScience(); }
 	int ScienceYield(CvPlayer& p) { return p.calculateTotalYield(YIELD_SCIENCE); }
 	int Techs(CvPlayer& p) { return GET_TEAM(p.getTeam()).GetTeamTechs()->GetNumTechsKnown(); }
-	int CulturePerTurn(CvPlayer& p) { return p.GetTotalJONSCulturePerTurn(); }
-	int Culture(CvPlayer& p) { return p.getJONSCulture(); }
+	int CulturePerTurn(CvPlayer& p) { return PlayerCulturePerTurn(p); }
+	int Culture(CvPlayer& p) { return PlayerCulture(p); }
 	int Policies(CvPlayer& p) { return p.GetPlayerPolicies()->GetNumPoliciesOwned(MOD_BUGFIX_DUMMY_POLICIES); }
-	int Faith(CvPlayer& p) { return p.GetFaith(); }
-	int FaithPerTurn(CvPlayer& p) { return p.GetFaithPerTurnFromCities() + p.GetFaithPerTurnFromMinorCivs() + p.GetFaithPerTurnFromReligion(); }
+	int Faith(CvPlayer& p) { return PlayerFaith(p); }
+	int FaithPerTurn(CvPlayer& p) { return PlayerFaithPerTurnFromCities(p) + p.GetFaithPerTurnFromMinorCivs() + p.GetFaithPerTurnFromReligion(); }
 	int ExcessHappiness(CvPlayer& p) { return p.GetExcessHappiness(); }
 	int MilitaryMight(CvPlayer& p) { return p.GetMilitaryMight(); }
 	int GreatWorks(CvPlayer& p) { return p.GetCulture()->GetNumGreatWorks(); }

@@ -360,7 +360,7 @@ namespace
 		econ["gold"] = J(me->GetTreasury()->GetGold());
 		econ["gold_per_turn"] = J(me->calculateGoldRate());
 		econ["happiness"] = J(me->GetExcessHappiness());
-		econ["culture"] = J(me->getJONSCulture());
+		econ["culture"] = J(PlayerCulture(*me));
 		econ["next_policy_cost"] = J(me->getNextPolicyCost());
 		econ["science_per_turn"] = J(me->GetScience());
 		if(me->isGoldenAge()) econ["golden_age_turns_left"] = J(me->getGoldenAgeTurns());

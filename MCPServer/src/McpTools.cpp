@@ -238,11 +238,11 @@ MCP_TOOL(ToolOverview)
 	o["gold"] = J(me->GetTreasury()->GetGold());
 	o["gold_per_turn"] = J(me->calculateGoldRate());
 	o["science_per_turn"] = J(me->GetScience());
-	o["culture"] = J(me->getJONSCulture());
-	o["culture_per_turn"] = J(me->GetTotalJONSCulturePerTurn());
+	o["culture"] = J(PlayerCulture(*me));
+	o["culture_per_turn"] = J(PlayerCulturePerTurn(*me));
 	o["next_policy_cost"] = J(me->getNextPolicyCost());
-	o["faith"] = J(me->GetFaith());
-	o["faith_per_turn"] = J(me->GetTotalFaithPerTurn());
+	o["faith"] = J(PlayerFaith(*me));
+	o["faith_per_turn"] = J(PlayerFaithPerTurn(*me));
 	o["happiness"] = J(me->GetExcessHappiness());
 	o["techs_known"] = J(GET_TEAM(me->getTeam()).GetTeamTechs()->GetNumTechsKnown());
 	o["research"] = ResearchJson(me);
@@ -502,7 +502,7 @@ MCP_TOOL(ToolCityOptions)
 		processes.push_back(JVal(pr));
 	}
 	if(!processes.empty()) o["processes"] = JVal(processes);
-	o["faith"] = J(me->GetFaith());
+	o["faith"] = J(PlayerFaith(*me));
 
 	JArr tiles;
 	int iBuyRange = c->getBuyPlotDistance();

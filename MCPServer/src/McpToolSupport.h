@@ -66,6 +66,16 @@ namespace McpTool
 	bool IsEnemyOf(CvPlayer* me, PlayerTypes eOther);
 	bool PolicyChoiceAvailable(CvPlayer* me);
 
+	// Bazaar 0.6 keeps culture and faith in hundredths and renamed these getters, so the plugin's build for it divides
+	// by 100 in these bodies; a direct getter call elsewhere won't compile there.
+	int PlayerCulture(const CvPlayer& p);
+	int PlayerCulturePerTurn(const CvPlayer& p);
+	int PlayerFaith(const CvPlayer& p);
+	int PlayerFaithPerTurn(const CvPlayer& p);
+	int PlayerFaithPerTurnFromCities(const CvPlayer& p);
+	int CityCulturePerTurn(const CvCity& c);
+	int CityFaithPerTurn(const CvCity& c);
+
 	const char* TerrainName(TerrainTypes e);
 	const char* FeatureName(FeatureTypes e);
 	const char* ResourceName(ResourceTypes e);

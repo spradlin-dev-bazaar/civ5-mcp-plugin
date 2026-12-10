@@ -203,8 +203,8 @@ MCP_TOOL(ToolReligionOptions)
 	if(!me) return JVal();
 	CvGameReligions* pR = GC.getGame().GetGameReligions();
 	JObj o;
-	o["faith"] = J(me->GetFaith());
-	o["faith_per_turn"] = J(me->GetTotalFaithPerTurn());
+	o["faith"] = J(PlayerFaith(*me));
+	o["faith_per_turn"] = J(PlayerFaithPerTurn(*me));
 
 	JObj pantheon;
 	pantheon["have"] = J(pR->HasCreatedPantheon(me->GetID()) || pR->HasCreatedReligion(me->GetID()));
@@ -401,8 +401,8 @@ MCP_TOOL(ToolReligionOverview)
 	if(!me) return JVal();
 	CvGameReligions* pR = GC.getGame().GetGameReligions();
 	JObj o;
-	o["faith"] = J(me->GetFaith());
-	o["faith_per_turn"] = J(me->GetTotalFaithPerTurn());
+	o["faith"] = J(PlayerFaith(*me));
+	o["faith_per_turn"] = J(PlayerFaithPerTurn(*me));
 	o["next_great_prophet_costs"] = J(me->GetReligions()->GetCostNextProphet(true, true, MOD_GLOBAL_TRULY_FREE_GP));
 	BeliefTypes ePantheon = pR->GetBeliefInPantheon(me->GetID());
 	if(ePantheon != NO_BELIEF) o["pantheon"] = BeliefJson(ePantheon);

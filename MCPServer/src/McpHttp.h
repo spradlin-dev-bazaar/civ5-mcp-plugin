@@ -38,10 +38,11 @@ public:
 	// on failure; lastError() then describes why.
 	bool Start(unsigned short port, McpHttpHandler handler);
 
-	// Closes the listening and any in-flight connection, then waits up to
-	// joinTimeoutMs for the thread. The handler must already be unblocked.
+	// Closes the listening socket, gives requests in flight up to answerGraceMs
+	// to send their answers, then closes the connections still open and waits up
+	// to joinTimeoutMs for each thread. The handler must already be unblocked.
 	// False when a thread outlived the timeout and still uses this server.
-	bool Stop(unsigned long joinTimeoutMs);
+	bool Stop(unsigned long answerGraceMs, unsigned long joinTimeoutMs);
 
 	const std::string& lastError() const { return m_lastError; }
 

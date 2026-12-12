@@ -115,12 +115,13 @@ GREAT_WRITER, WORKER, WORKER_2, CARAVAN, GREAT_PROPHET = 344074, 90119, 98312, 2
 BERSERKER_GAO, BERSERKER_NORTH, BERSERKER_EAST, BERSERKER_WEST = 237568, 139269, 262155, 229377
 KNIGHT_EAST, SWORDSMAN, TREBUCHET_AARHUS, TREBUCHET_NEW = 204806, 106505, 294914, 352266
 MUSKETMAN, MISSIONARY, CAPTURED_WORKER, TREBUCHET_FARM, KNIGHT_KAUPANG = 401426, 385039, 409600, 327684, 335885
+GREAT_ARTIST = 458756
 ROSTOV, MOSCOW, POZNAN = 32771, 49156, 57349
 DENMARK, INDIA, RUSSIA, POLAND = 2, 3, 4, 5
 # Each civilization numbers its own cities and units, so the same number can name one of each.
 DELHI, MUMBAI, VIJAYANAGARA = 8192, 16385, 24578
-INDIAN_SPEARMAN, INDIAN_GREAT_ARTIST, INDIAN_KNIGHT = 49154, 458763, 172040
-NOVGOROD, RUSSIAN_MUSKETMAN = 24578, 294914
+INDIAN_SPEARMAN, INDIAN_KNIGHT = 49154, 172040
+NOVGOROD, RUSSIAN_MUSKETMAN = 24578, 294917
 ROSTOV_TILE, MOSCOW_TILE, MUSKETMAN_TILE = dict(x=54, y=37), dict(x=48, y=39), dict(x=37, y=27)
 TREBUCHET_FARM_TILE = dict(x=38, y=26)
 IDLE_UNITS = {
@@ -145,6 +146,20 @@ KEEP_CAPTURED_WORKER = "Network.SendReturnCivilian(false, %d, %d) HideWindow()" 
 CLOSE_QUESTION = "HideWindow()"
 ROSTOV_AT_ONE_HP = (
     "local c = Map.GetPlot(%(x)d, %(y)d):GetPlotCity() c:SetDamage(c:GetMaxHitPoints() - 1)" % ROSTOV_TILE
+)
+BARBARIAN_CAMP = (
+    "Map.GetPlot(48, 32):SetImprovementType(GameInfoTypes.IMPROVEMENT_BARBARIAN_CAMP)"
+    " Players[GameDefines.BARBARIAN_PLAYER]:InitUnit(GameInfoTypes.UNIT_ARCHER, 48, 32):SetDamage(80)"
+)
+# Russia's AI moves the musketman away on its turn 171, so it neither stays beside the trebuchet nor heals.
+MUSKETMAN_BACK_BESIDE_TREBUCHET = (
+    "local u = Players[%(russia)d]:GetUnitByID(%(unit)d) u:SetXY(%(x)d, %(y)d) u:SetDamage(35)"
+    % dict(russia=RUSSIA, unit=RUSSIAN_MUSKETMAN, **MUSKETMAN_TILE)
+)
+# The game never lets a city of one with no food stored starve (CvCity::foodDifferenceTimes100).
+ROSTOV_SHORT_OF_FOOD = (
+    "Game.SetPlotExtraYield(%(x)d, %(y)d, YieldTypes.YIELD_FOOD, -1)"
+    " Map.GetPlot(%(x)d, %(y)d):GetPlotCity():SetFood(5)" % ROSTOV_TILE
 )
 PLACE_RUSSIAN_MUSKETMAN = "Players[%(russia)d]:InitUnit(GameInfoTypes.UNIT_MUSKETMAN, %(x)d, %(y)d)" % dict(
     MUSKETMAN_TILE, russia=RUSSIA
@@ -969,6 +984,7 @@ def turn_151(c):
     )
     c.answers("acknowledge_messages", "acknowledge_messages")
     answer_requests(c, briefing, [("Songhai", "deal_offer")])
+    hear_and_acknowledge(c, "Songhai's leader answers the accepted offer", "Songhai's leader says: That will do.")
     reply = c.answers("discuss: ask Russia for friendship", "discuss", civ="Russia", topic="ask_friendship")
     c.check(
         "discuss gives Russia's reply, without markup",
@@ -1127,6 +1143,7 @@ def turn_153(c):
         texts,
     )
     answer_requests(c, briefing, [("Spain", "deal_offer")], "accept")
+    hear_and_acknowledge(c, "Spain's leader answers the accepted offer", "Spain's leader says: Very well.")
     adopted = c.answers("adopt_policy Artistic Genius", "adopt_policy", policy="POLICY_ARTISTIC_GENIUS")
     c.equal("the policy is adopted", adopted["result"], "policy adopted")
     artist = unit_of_type(c, "UNIT_ARTIST")
@@ -1181,8 +1198,7 @@ def turn_155(c):
 def turn_156(c):
     briefing = turn_begins(c, 156)
     hear_and_acknowledge(c, "Gunpowder's pop-up reaches the model", "Researched Gunpowder")
-    answer_requests(c, briefing, [("Russia", "friendship_offer")], "accept")
-    hear_and_acknowledge(c, "Russia's leader answers the friendship", "Russia's leader says: Excellent.")
+    answer_requests(c, briefing, [])
     upgraded = c.answers("upgrade_unit: a Berserker to a Musketman", "upgrade_unit", unit_id=BERSERKER_GAO)
     c.equal(
         "the Berserker became a Musketman, for gold",
@@ -1266,18 +1282,17 @@ def turn_156(c):
 
 def turn_157(c):
     briefing = turn_begins(c, 157)
-    answer_requests(c, briefing, [("Russia", "request_for_help")], "decline")
-    hear_and_acknowledge(c, "Russia's leader answers the refusal", "Russia's leader says: Perhaps another time then.")
+    answer_requests(c, briefing, [])
     c.answers("the berserker moves next to the barbarian", "move_unit", unit_id=BERSERKER_EAST, x=53, y=34)
     preview = c.answers(
         "attack preview on the barbarian swordsman", "attack", unit_id=BERSERKER_EAST, x=52, y=35, preview_only=True
     )
     c.equal("the preview gives the game's estimate", preview["estimate"]["expected_damage_to_target"], 52)
     hit = c.answers("the berserker attacks", "attack", unit_id=BERSERKER_EAST, x=52, y=35)
-    c.equal("the attack's outcome", (hit["target_hp"], hit["your_hp"]), (48, 82))
+    c.equal("the attack's outcome", (hit["target_hp"], hit["your_hp"]), (38, 82))
     c.answers("the knight moves next to the barbarian", "move_unit", unit_id=KNIGHT_EAST, x=53, y=35)
     hit = c.answers("the knight attacks", "attack", unit_id=KNIGHT_EAST, x=52, y=35)
-    c.equal("the knight's attack", (hit["target_hp"], hit["your_hp"]), (3, 87))
+    c.equal("the knight's attack", (hit["target_hp"], hit["your_hp"]), (1, 86))
     c.answers("the musketman fortifies", "unit_action", unit_id=MUSKETMAN, action="fortify")
     c.answers("set_production Bank in Copenhagen", "set_production", city_id=COPENHAGEN, item="BUILDING_BANK")
     c.answers("end_turn 157", "end_turn", summary="mcp_checks: turn 157.")
@@ -1309,10 +1324,10 @@ def turn_158(c):
     turn_begins(c, 158)
     hear_and_acknowledge(c, "meeting a city-state reaches the model", "Met the city-state of M'banza-Kongo")
     hit = c.answers("the knight finishes the barbarian", "attack", unit_id=KNIGHT_EAST, x=53, y=36)
-    c.equal("the barbarian swordsman is destroyed", (hit.get("target_destroyed"), hit["your_hp"]), (True, 72))
+    c.equal("the barbarian swordsman is destroyed", (hit.get("target_destroyed"), hit["your_hp"]), (True, 71))
     c.answers("the berserker moves next to the camp", "move_unit", unit_id=BERSERKER_EAST, x=52, y=35)
     hit = c.answers("the berserker attacks the camp", "attack", unit_id=BERSERKER_EAST, x=51, y=35)
-    c.equal("the camp's pikeman is hurt", (hit["target_hp"], hit["your_hp"]), (62, 58))
+    c.equal("the camp's pikeman is hurt", (hit["target_hp"], hit["your_hp"]), (70, 55))
     c.answers("the knight sleeps", "unit_action", unit_id=KNIGHT_EAST, action="sleep")
     c.answers("the swordsman heads for the camp", "move_unit", unit_id=SWORDSMAN, x=52, y=34)
     gift = c.answers("gift_gold to Tyre", "city_state_action", civ="Tyre", action="gift_gold", amount=50)
@@ -1337,13 +1352,13 @@ def turn_159(c):
     promoted = c.answers("promote_unit Shock II", "promote_unit", unit_id=KNIGHT_EAST, promotion="PROMOTION_SHOCK_2")
     c.equal("the knight reaches level 3", promoted["unit"]["level"], 3)
     hit = c.answers("the berserker attacks the camp again", "attack", unit_id=BERSERKER_EAST, x=51, y=35)
-    c.equal("the pikeman weakens", (hit["target_hp"], hit["your_hp"]), (26, 33))
+    c.equal("the pikeman weakens", (hit["target_hp"], hit["your_hp"]), (35, 33))
     c.answers("the swordsman reaches the camp", "move_unit", unit_id=SWORDSMAN, x=52, y=34)
     preview = c.answers("attack preview with no moves left", "attack", unit_id=SWORDSMAN, x=51, y=35, preview_only=True)
     c.check("the preview says the unit must wait", "no moves left" in preview.get("note", ""), preview)
     c.answers("the knight moves beside the camp", "move_unit", unit_id=KNIGHT_EAST, x=52, y=36)
     hit = c.answers("the knight attacks the camp", "attack", unit_id=KNIGHT_EAST, x=51, y=35)
-    c.equal("the pikeman holds on", (hit["target_hp"], hit["your_hp"]), (5, 53))
+    c.equal("the pikeman holds on", (hit["target_hp"], hit["your_hp"]), (11, 50))
     c.answers("set_production Granary in Kaupang", "set_production", city_id=KAUPANG, item="BUILDING_GRANARY")
     c.refuses("attack with no moves left", "attack", "no moves left", unit_id=SWORDSMAN, x=51, y=35)
     end_turn_and_wait(c, 159)
@@ -1353,7 +1368,7 @@ def turn_160(c):
     turn_begins(c, 160)
     hear_and_acknowledge(c, "the Who's Winning screen reaches the model", "Who's Winning")
     hit = c.answers("the swordsman takes the camp", "attack", unit_id=SWORDSMAN, x=51, y=35)
-    c.equal("the camp's pikeman is destroyed", (hit.get("target_destroyed"), hit["your_hp"]), (True, 83))
+    c.equal("the camp's pikeman is destroyed", (hit.get("target_destroyed"), hit["your_hp"]), (True, 53))
     said, unread = wait_for_unread_message(c, "Captured a Worker (unit id %d)" % CAPTURED_WORKER)
     c.check(
         "the captured civilian's question reaches the model",
@@ -1377,13 +1392,15 @@ def turn_160(c):
     )
     c.equal("Songhai gives in", demand["response"], "they gave in")
     hear_and_acknowledge(
-        c, "Songhai's leader answers the demand", "Songhai's leader says: I will do what it takes to keep the peace."
+        c,
+        "Songhai's leader answers the demand",
+        "Songhai's leader says: Fine. But know that you poison your reputation with acts such as these.",
     )
     congress = c.answers("congress after its founding", "congress")
     c.equal(
         "congress: the host, the proposals and when it meets",
         (congress["host"], [p["name"] for p in congress["proposals_awaiting_votes"]], congress["turns_until_session"]),
-        ("Russia", ["ENACT: Embargo City-States", "ENACT: Ban Luxury: Citrus"], 16),
+        ("Russia", ["ENACT: Embargo City-States", "ENACT: World Religion: Eastern Orthodoxy"], 16),
     )
     choices = [ch["text"] for p in congress["proposals_awaiting_votes"] for ch in p["vote_choices"]]
     c.check("congress names the vote choices without markup", choices and all("[" not in t for t in choices), choices)
@@ -1401,8 +1418,49 @@ def turn_160(c):
 
 def turn_161(c):
     briefing = turn_begins(c, 161)
-    hear_and_acknowledge(c, "a withdrawn offer reaches the model", "Russia withdrew request #7 (deal_offer)")
-    answer_requests(c, briefing, [("Poland", "deal_offer")], "accept")
+    hear_and_acknowledge(c, "Printing Press's pop-up reaches the model", "Researched Printing Press")
+    requests = briefing["diplomacy_requests"]
+    c.equal(
+        "the requests from other leaders",
+        [(r["from"], r["kind"], r["turn"]) for r in requests],
+        [
+            ("Russia", "friendship_offer", 157),
+            ("Russia", "deal_offer", 159),
+            ("Russia", "deal_offer", 160),
+            ("Poland", "deal_offer", 160),
+        ],
+    )
+    friendship = request_from(briefing, "Russia", "friendship_offer")
+    renewal, second = [r for r in requests if (r["from"], r["kind"]) == ("Russia", "deal_offer")]
+    c.answers(
+        "respond_to_request: accept Russia's friendship", "respond_to_request", id=friendship["id"], choice="accept"
+    )
+    hear_and_acknowledge(c, "Russia's leader answers the friendship", "Russia's leader says: That is good to hear.")
+    c.check("Russia's first offer renews a deal", "renew this deal" in renewal["message"], renewal["message"])
+    renewed = c.answers(
+        "respond_to_request: accept Russia's renewal", "respond_to_request", id=renewal["id"], choice="accept"
+    )
+    c.equal(
+        "Russia's second offer, for more of Denmark's Gold, is withdrawn once the renewal brings Russia Gold",
+        renewed.get("also_withdrawn"),
+        ["Russia withdrew request #%d (deal_offer): Russia already has Gold" % second["id"]],
+    )
+    hear_and_acknowledge(c, "Russia's leader answers the renewal", "Russia's leader says: That will do.")
+    with_russia = [
+        d["deal"]["items"]
+        for d in c.answers("diplomacy after the renewal", "diplomacy")["current_deals"]
+        if "Russia" in (d["deal"]["from"], d["deal"]["to"])
+    ]
+    c.equal("the renewed deal is in force", with_russia, [renewal["deal"]["items"]])
+    resources = c.answers("economic_overview after the renewal", "economic_overview")["strategic_resources"]
+    c.equal(
+        "Russia's Iron arrives, with Spain's",
+        [r.get("imported") for r in resources if r["resource"] == "Iron"],
+        [9],
+    )
+    poland = request_from(briefing, "Poland", "deal_offer")
+    c.answers("respond_to_request: accept Poland's offer", "respond_to_request", id=poland["id"], choice="accept")
+    hear_and_acknowledge(c, "Poland's leader answers the accepted offer", "Poland's leader says")
     c.answers("set_research Astronomy", "set_research", tech="TECH_ASTRONOMY")
     spy = c.answers("spies in Zurich", "spies")["spies"][0]
     c.equal(
@@ -1429,7 +1487,6 @@ def turn_161(c):
 
 def turns_162_to_164(c):
     turn_begins(c, 162)
-    hear_and_acknowledge(c, "another withdrawn offer reaches the model", "Russia withdrew request #9 (deal_offer)")
     c.answers("the missionary spreads Catholicism in Tyre", "unit_action", unit_id=MISSIONARY, action="spread_religion")
     end_turn_and_wait(c, 162)
     turn_begins(c, 163)
@@ -1519,9 +1576,23 @@ def turns_165_to_168(c):
     c.answers("set_production Musketman in Aarhus", "set_production", city_id=AARHUS, item="UNIT_MUSKETMAN")
     end_turn_and_wait(c, 167)
     briefing = turn_begins(c, 168)
-    request = briefing["diplomacy_requests"][0]
-    c.check("leaders' requests carry no markup", "[" not in request["message"], request["message"])
-    answer_requests(c, briefing, [("Songhai", "statement")], "acknowledge")
+    requests = briefing["diplomacy_requests"]
+    c.equal(
+        "the requests from other leaders",
+        [(r["from"], r["kind"]) for r in requests],
+        [("Russia", "request_for_help"), ("Songhai", "statement")],
+    )
+    c.check("leaders' requests carry no markup", all("[" not in r["message"] for r in requests), requests)
+    plea = request_from(briefing, "Russia", "request_for_help")
+    c.answers("respond_to_request: decline Russia's plea", "respond_to_request", id=plea["id"], choice="decline")
+    hear_and_acknowledge(c, "Russia's leader answers the refusal", "Russia's leader says: That is disappointing.")
+    statement = request_from(briefing, "Songhai", "statement")
+    c.answers(
+        "respond_to_request: acknowledge Songhai's statement",
+        "respond_to_request",
+        id=statement["id"],
+        choice="acknowledge",
+    )
 
 
 def turn_168_pop_ups_raised_through_lua(c):
@@ -1564,7 +1635,7 @@ def turn_168_war_on_russia(c):
     )
     c.answers("the eastern berserker moves next to Rostov", "move_unit", unit_id=BERSERKER_EAST, x=54, y=36)
     hit = c.answers("the berserker attacks Rostov", "attack", unit_id=BERSERKER_EAST, **ROSTOV_TILE)
-    c.equal("Rostov's and the berserker's hit points after the attack", (hit["target_hp"], hit["your_hp"]), (172, 71))
+    c.equal("Rostov's and the berserker's hit points after the attack", (hit["target_hp"], hit["your_hp"]), (167, 73))
     c.answers("the knight moves next to Rostov", "move_unit", unit_id=KNIGHT_EAST, x=53, y=37)
     c.answers("the knight sleeps", "unit_action", unit_id=KNIGHT_EAST, action="sleep")
 
@@ -1592,8 +1663,14 @@ def turns_168_to_170_with_a_second_model(c):
     c.equal("end_turn ends turn 168", ended["ended_turn"], 168)
     status = wait_for_turn(india, 168)
     india.check("India's turn says Denmark's offer waits", "deal offer" in status.get("diplomacy_waiting", ""), status)
+    hear_and_acknowledge(
+        india, "the war blocks a missionary's path, and India's model hears it", "will not continue to"
+    )
     answered = india.answers("answer_deal: India accepts", "answer_deal", civ="Denmark", accept=True)
     india.equal("the deal is accepted", answered["answered"], "accepted")
+    india.answers(
+        "set_production Wealth in Vijayanagara", "set_production", city_id=VIJAYANAGARA, item="PROCESS_WEALTH"
+    )
     india.answers("testing_mode on for India", "testing_mode", enabled=True)
     advanced = india.answers(
         "advance_round from India's seat", "advance_round", summary="mcp_checks: India passes.", force=True
@@ -1617,23 +1694,16 @@ def turns_168_to_170_with_a_second_model(c):
     ended = c.answers("end_turn 169", "end_turn", summary="mcp_checks: turn 169.")
     c.equal("end_turn ends turn 169", ended["ended_turn"], 169)
     turn_comes(india, "India", 169)
-    hear_and_acknowledge(india, "India's great person reaches its model", "A Great Artist has appeared")
     india.refuses("release_seat during India's own turn", "release_seat", "end your turn first")
     pending = india.answers("briefing for India on turn 169", "briefing")["decisions_pending"]
     india.equal(
-        "India's cities with nothing to build",
+        "India's city with nothing to build",
         [p for p in pending if p.startswith("production:")],
-        [
-            "production: Delhi (id %d) is building nothing (city_options, set_production)" % DELHI,
-            "production: Vijayanagara (id %d) is building nothing (city_options, set_production)" % VIJAYANAGARA,
-        ],
+        ["production: Mumbai (id %d) is building nothing (city_options, set_production)" % MUMBAI],
     )
-    for city in (DELHI, VIJAYANAGARA):
-        india.answers(
-            "set_production Wealth in India's city %d" % city, "set_production", city_id=city, item="PROCESS_WEALTH"
-        )
+    india.answers("set_production Wealth in Mumbai", "set_production", city_id=MUMBAI, item="PROCESS_WEALTH")
     india.answers("end_turn for India", "end_turn", summary="mcp_checks: India passes.", force=True)
-    hear_and_acknowledge(india, "a missionary's blocked path reopens India's turn", "will not continue to")
+    turn_comes_back(india, "India", 169)
     india.answers("end_turn for India again", "end_turn", summary="mcp_checks: India passes.", force=True)
     turn_comes(c, "Denmark", 170)
     india.answers("release_seat after India's turn", "release_seat")
@@ -1647,15 +1717,15 @@ def turn_170(c):
         "the berserker can pillage the Russian tile it stands on", "pillage" in before["actions"], before["actions"]
     )
     pillaged = c.answers("the berserker pillages", "unit_action", unit_id=BERSERKER_EAST, action="pillage")
-    c.equal("pillaging heals the berserker", (before["unit"]["hp"], pillaged["unit"]["hp"]), (29, 54))
+    c.equal("pillaging heals the berserker", (before["unit"]["hp"], pillaged["unit"]["hp"]), (23, 48))
     c.answers("the berserker falls back", "move_unit", unit_id=BERSERKER_EAST, x=52, y=34)
     c.refuses(
         "move_unit onto a teammate's unit",
         "move_unit",
         "teammate India's Spearman stands on that tile",
         unit_id=KNIGHT_EAST,
-        x=51,
-        y=34,
+        x=55,
+        y=30,
     )
     revoked = c.answers(
         "revoke_protection of Samarkand", "city_state_action", civ="Samarkand", action="revoke_protection"
@@ -1718,7 +1788,7 @@ def turn_171(c):
     bombard = c.answers(
         "city_attack: Copenhagen bombards the musketman", "city_attack", city_id=COPENHAGEN, **MUSKETMAN_TILE
     )
-    c.equal("the bombard hurts the musketman", (bombard["target_hp_before"], bombard["target_hp"]), (100, 68))
+    c.equal("the bombard hurts the musketman", (bombard["target_hp_before"], bombard["target_hp"]), (100, 70))
     c.refuses(
         "a trebuchet's attack before it sets up",
         "attack",
@@ -1733,7 +1803,7 @@ def turn_171(c):
     c.equal(
         "a ranged attack hurts the musketman and costs the trebuchet nothing",
         (fired["estimate"]["mode"], fired["target_hp"], fired["damage_taken"]),
-        ("ranged", 47, 0),
+        ("ranged", 46, 0),
     )
     c.refuses(
         "a second bombard in one turn",
@@ -1747,7 +1817,22 @@ def turn_171(c):
 
 def turn_172_rostov_captured(c):
     briefing = turn_begins(c, 172)
-    answer_requests(c, briefing, [("Spain", "statement")], "acknowledge")
+    c.equal(
+        "the requests from other leaders",
+        [(r["from"], r["kind"]) for r in briefing["diplomacy_requests"]],
+        [("Songhai", "deal_offer"), ("Spain", "statement")],
+    )
+    embassies = request_from(briefing, "Songhai", "deal_offer")
+    c.answers(
+        "respond_to_request: decline Songhai's embassies", "respond_to_request", id=embassies["id"], choice="decline"
+    )
+    statement = request_from(briefing, "Spain", "statement")
+    c.answers(
+        "respond_to_request: acknowledge Spain's statement",
+        "respond_to_request",
+        id=statement["id"],
+        choice="acknowledge",
+    )
     c.equal(
         "turn 160's question about the captured worker is still open", game_lua(QUESTION_OPEN, GENERIC_POPUP), ["true"]
     )
@@ -1792,6 +1877,7 @@ def turn_172_rostov_captured(c):
         city_id=ROSTOV,
         task="liberate",
     )
+    game_lua(ROSTOV_SHORT_OF_FOOD)
     puppet = c.answers("city_task: Rostov becomes a puppet", "city_task", city_id=ROSTOV, task="puppet")
     c.equal("Rostov is a puppet", puppet["city"].get("puppet"), True)
     food = puppet["city"]
@@ -1813,7 +1899,7 @@ def turn_172_rostov_captured(c):
     annexed = c.answers("city_task: annex the puppet", "city_task", city_id=ROSTOV, task="annex")
     c.equal("Rostov is annexed", annexed["city"].get("puppet"), None)
     razing = c.answers("city_task: raze Rostov", "city_task", city_id=ROSTOV, task="raze")
-    c.equal("Rostov burns a turn for each of its people", razing["city"].get("razing_turns_left"), 2)
+    c.equal("Rostov burns a turn for each of its people", razing["city"].get("razing_turns_left"), 1)
     c.refuses(
         "city_attack from a city in resistance", "city_attack", "resistance or being razed", city_id=ROSTOV, x=55, y=38
     )
@@ -2129,24 +2215,33 @@ def turn_172_seats_play(c):
         not waiting["is_my_turn"] and "deal offer" in waiting.get("diplomacy_waiting", ""),
         waiting,
     )
+    hear_and_acknowledge(
+        india,
+        "the missionary's path is still blocked, and India's model hears it",
+        "Your Missionary (id 344079) at (24,39) will not continue to (22,37): no path leads there any more: something"
+        " now blocks every route (units, closed borders or newly seen terrain)",
+    )
     india.answers("set_research Economics", "set_research", tech="TECH_ECONOMICS")
     upgraded = india.answers("upgrade_unit: India's spearman", "upgrade_unit", unit_id=INDIAN_SPEARMAN)
     india.equal("the spearman becomes a pikeman", (upgraded["gold_spent"], upgraded["unit"]["name"]), (55, "Pikeman"))
-    gone = india.answers(
-        "India's great artist starts a golden age", "unit_action", unit_id=INDIAN_GREAT_ARTIST, action="golden_age"
+    moved = india.answers("India's knight rides south", "move_unit", unit_id=INDIAN_KNIGHT, x=48, y=32)
+    india.equal(
+        "the knight's ride takes two turns",
+        (moved["now_at"], moved["arrived"], moved["estimated_turns_total"], moved["moves_left"]),
+        ("(48,31)", False, 2, 0),
     )
-    india.equal("the great artist is used up", gone.get("unit_gone"), "the Great Artist is gone")
-    india.answers("India's knight rides south", "move_unit", unit_id=INDIAN_KNIGHT, x=48, y=32)
-    india.refuses("an attack with no moves left", "attack", "no moves left", unit_id=INDIAN_KNIGHT, x=47, y=33)
     end_turn_forced(india, 172, "India passes.")
     turn_comes(russia, "Russia", 172)
+    hear_and_acknowledge(russia, "Astronomy's pop-up reaches Russia's model", "Researched Astronomy")
     answered = russia.answers("answer_deal: Russia declines peace", "answer_deal", civ="Denmark", accept=False)
     russia.equal("the peace offer is declined", answered["answered"], "declined")
+    game_lua(MUSKETMAN_BACK_BESIDE_TREBUCHET)
     hit = russia.answers(
         "Russia's musketman attacks Denmark's trebuchet", "attack", unit_id=RUSSIAN_MUSKETMAN, **TREBUCHET_FARM_TILE
     )
-    russia.equal("the trebuchet's and the musketman's hit points", (hit["target_hp"], hit["your_hp"]), (46, 58))
+    russia.equal("the trebuchet's and the musketman's hit points", (hit["target_hp"], hit["your_hp"]), (51, 53))
     russia.answers("set_production in Novgorod", "set_production", city_id=NOVGOROD, item="UNIT_MUSKETMAN")
+    russia.answers("set_research Metallurgy for Russia", "set_research", tech="TECH_METALLURGY")
     end_turn_forced(russia, 172, "Russia declines peace.")
 
 
@@ -2159,7 +2254,8 @@ def turn_173_with_seats(c):
     c.answers("set_production Musketman in Aarhus", "set_production", city_id=AARHUS, item="UNIT_MUSKETMAN")
     end_turn_forced(c, 173, "the prophet heads north.")
     turn_comes(india, "India", 173)
-    cleared = india.answers("India's knight attacks the barbarian camp", "attack", unit_id=INDIAN_KNIGHT, x=47, y=33)
+    game_lua(BARBARIAN_CAMP)
+    cleared = india.answers("India's knight attacks the barbarian camp", "attack", unit_id=INDIAN_KNIGHT, x=48, y=32)
     india.equal("the camp's archer dies", cleared.get("target_destroyed"), True)
     hear_and_acknowledge(india, "the camp's reward reaches India", "Cleared a barbarian camp: +16 gold")
     offer = india.answers(
@@ -2172,16 +2268,24 @@ def turn_173_with_seats(c):
     india.equal("the offer goes to the model playing Denmark", offer.get("proposed_to_human"), "Denmark")
     requests = c.answers("diplomacy for Denmark", "diplomacy")["requests"]
     c.equal("Denmark holds India's offer", [(r["from"], r["kind"]) for r in requests], [("India", "human_deal_offer")])
+    india.answers("set_production Wealth in Delhi", "set_production", city_id=DELHI, item="PROCESS_WEALTH")
     end_turn_forced(india, 173, "India clears a camp.")
+    turn_comes_back(india, "India", 173)
+    hear_and_acknowledge(
+        india, "a second missionary's path is blocked, which reopens India's turn", "will not continue to"
+    )
+    end_turn_forced(india, 173, "India passes again.")
     turn_comes(russia, "Russia", 173)
-    hear_and_acknowledge(russia, "Russia hears of a new city-state", "Met the city-state of Jerusalem")
     hit = russia.answers(
         "Russia's musketman attacks the trebuchet again", "attack", unit_id=RUSSIAN_MUSKETMAN, **TREBUCHET_FARM_TILE
     )
-    russia.equal("the trebuchet is destroyed", (hit.get("target_destroyed"), hit["your_hp"]), (True, 42))
+    russia.equal("the trebuchet is destroyed", (hit.get("target_destroyed"), hit["your_hp"]), (True, 40))
     offer = russia.answers("make_peace from Russia's seat", "make_peace", civ="Denmark")
     russia.equal("the peace offer goes to the model playing Denmark", offer.get("proposed_to_human"), "Denmark")
     end_turn_forced(russia, 173, "Russia offers peace.")
+    turn_comes_back(russia, "Russia", 173)
+    hear_and_acknowledge(russia, "a worker's blocked path reopens Russia's turn", "will not continue to")
+    end_turn_forced(russia, 173, "Russia passes.")
 
 
 def turn_174_with_seats(c):
@@ -2191,7 +2295,7 @@ def turn_174_with_seats(c):
     c.equal("the trebuchet is gone", briefing.get("units_gone_since_last_turn"), ["Trebuchet (id 327684) at (38,26)"])
     c.check(
         "the briefing says how the trebuchet died",
-        "While defending, your Trebuchet was destroyed by a Russian Musketman (16 damage)!"
+        "While defending, your Trebuchet was destroyed by a Russian Musketman (13 damage)!"
         in [e["text"] for e in briefing["events"]],
         event_summaries(briefing),
     )
@@ -2200,6 +2304,7 @@ def turn_174_with_seats(c):
         [(r["from"], r["kind"]) for r in briefing["diplomacy_requests"]],
         [("India", "human_deal_offer"), ("Russia", "human_deal_offer")],
     )
+    hear_and_acknowledge(c, "Denmark's great artist reaches its model", "A Great Artist has appeared")
     c.equal(
         "answer_deal: Denmark accepts India's offer",
         c.answers("answer_deal: India", "answer_deal", civ="India", accept=True)["answered"],
@@ -2213,17 +2318,15 @@ def turn_174_with_seats(c):
     bombard = c.answers(
         "city_attack: Copenhagen bombards Russia's musketman", "city_attack", city_id=COPENHAGEN, **TREBUCHET_FARM_TILE
     )
-    c.equal("the bombard hurts the musketman", (bombard["target_hp_before"], bombard["target_hp"]), (42, 11))
-    end_turn_forced(c, 174, "Denmark takes India's offer.")
-    turn_comes_back(c, "Denmark", 174)
-    hear_and_acknowledge(
-        c,
-        "the great prophet's blocked path reaches Denmark's model",
-        "Your Great Prophet (id %d) at (36,23) will not continue to (36,22): no path leads there any more"
-        % GREAT_PROPHET,
+    c.equal("the bombard hurts the musketman", (bombard["target_hp_before"], bombard["target_hp"]), (40, 8))
+    gone = c.answers(
+        "the great artist, born on the great scientist's tile, starts a golden age",
+        "unit_action",
+        unit_id=GREAT_ARTIST,
+        action="golden_age",
     )
-    c.answers("the great prophet sleeps", "unit_action", unit_id=GREAT_PROPHET, action="sleep")
-    end_turn_forced(c, 174, "the prophet rests.")
+    c.equal("the great artist is used up", gone.get("unit_gone"), "the Great Artist is gone")
+    end_turn_forced(c, 174, "Denmark takes India's offer.")
     india.mcp.close()
     resumed = start_session(india, "Mate", "4").get("resumed")
     india.equal(
@@ -2242,13 +2345,11 @@ def turn_174_with_seats(c):
     healed = russia.answers(
         "promote_unit: the musketman heals", "promote_unit", unit_id=RUSSIAN_MUSKETMAN, promotion="PROMOTION_INSTA_HEAL"
     )
-    russia.equal("the musketman heals 50 hit points", healed["unit"]["hp"], 61)
+    russia.equal("the musketman heals 50 hit points", healed["unit"]["hp"], 58)
     russia.answers(
         "the musketman moves onto Denmark's great writer", "move_unit", unit_id=RUSSIAN_MUSKETMAN, x=38, y=25
     )
     end_turn_forced(russia, 174, "Russia strikes.")
-    turn_comes_back(russia, "Russia", 174)
-    end_turn_forced(russia, 174, "Russia passes.")
 
 
 def turn_175_poland_surrenders(c):
@@ -2256,7 +2357,9 @@ def turn_175_poland_surrenders(c):
     turn_comes(c, "Denmark", 175)
     briefing = c.answers("briefing on turn 175", "briefing")
     c.equal(
-        "the great writer is gone", briefing.get("units_gone_since_last_turn"), ["Great Writer (id 450579) at (38,25)"]
+        "the great writer and the great artist are gone",
+        briefing.get("units_gone_since_last_turn"),
+        ["Great Writer (id 442382) at (38,25)", "Great Artist (id %d) at (39,26)" % GREAT_ARTIST],
     )
     surrender = request_from(briefing, "Poland", "deal_offer")
     accepted = c.answers(
@@ -2276,8 +2379,6 @@ def turn_175_poland_surrenders(c):
     after = c.answers("briefing after the surrender", "briefing")
     c.equal("Poznan's fate blocks the turn", after["end_turn_blocking"], "captured city: " + decide)
     at_peace_with_russia_and_poland(c, "peace with Poland is peace with its teammate Russia", after)
-    statement = request_from(after, "Spain", "statement")
-    c.answers("respond_to_request: Spain's statement", "respond_to_request", id=statement["id"], choice="acknowledge")
     puppet = c.answers("city_task: Poznan becomes a puppet", "city_task", city_id=POZNAN, task="puppet")
     c.equal("Poznan is a puppet", puppet["city"].get("puppet"), True)
     c.equal("the game's question about Poznan waits on screen", game_lua(QUESTION_OPEN, GENERIC_POPUP), ["true"])
@@ -2288,13 +2389,9 @@ def turn_175_poland_surrenders(c):
         india, "Denmark's peace binds India too", india.answers("briefing for India on turn 175", "briefing")
     )
     hear_and_acknowledge(india, "Poland's lapsed offer is withdrawn", "Poland withdrew request")
+    india.answers("adopt_policy Artistic Genius for India", "adopt_policy", policy="POLICY_ARTISTIC_GENIUS")
     end_turn_forced(india, 175, "India passes.")
     turn_comes_back(india, "India", 175)
-    hear_and_acknowledge(
-        india,
-        "the knight's blocked path reaches India",
-        "Your Knight (id %d) at (47,36) will not continue to (45,37): no path leads there any more" % INDIAN_KNIGHT,
-    )
     india.answers("India's knight sleeps", "unit_action", unit_id=INDIAN_KNIGHT, action="sleep")
     end_turn_forced(india, 175, "India's knight stands down.")
     turn_comes(russia, "Russia", 175)
@@ -2314,30 +2411,20 @@ def turn_176_world_congress(c):
             congress["host"],
             [(p["id"], p["name"], p["proposed_by"]) for p in congress["proposals_awaiting_votes"]],
         ),
-        (True, "Russia", [(1, "ENACT: Embargo City-States", "Spain"), (2, "ENACT: Ban Luxury: Citrus", "Russia")]),
+        (
+            True,
+            "Russia",
+            [(1, "ENACT: Embargo City-States", "Spain"), (2, "ENACT: World Religion: Eastern Orthodoxy", "Russia")],
+        ),
     )
     c.equal("Denmark has one vote", (congress["my_votes_total"], congress["my_votes_remaining"]), (1, 1))
-    hear_and_acknowledge(c, "Denmark's great artist's pop-up reaches the model", "A Great Artist has appeared")
+    hear_and_acknowledge(c, "the Who's Winning ranking reaches the model", "Who's Winning")
     voted = c.answers("vote_resolution: Denmark votes Nay", "vote_resolution", resolution_id=2, choice="Nay", votes=1)
     c.equal("Denmark's vote is cast", (voted["votes_cast"], voted["votes_remaining"]), (1, 0))
     end_turn_forced(c, 176, "Denmark votes Nay.")
     status = turn_comes(india, "India", 176)
     india.equal("the votes block India's turn", status.get("end_turn_blocking"), votes_due)
     india.equal("abstain", india.answers("abstain from India's seat", "abstain")["votes_remaining"], 0)
-    briefing = india.answers("briefing for India on turn 176", "briefing")
-    india.equal(
-        "three civilizations offer India embassies",
-        sorted((r["from"], [i["item"] for i in r["deal"]["items"]]) for r in briefing["diplomacy_requests"]),
-        [(civ, ["embassy", "embassy"]) for civ in ("Poland", "Songhai", "Spain")],
-    )
-    for civ, choice in (("Poland", "accept"), ("Spain", "decline"), ("Songhai", "decline")):
-        offer = request_from(briefing, civ, "deal_offer")
-        india.answers(
-            "respond_to_request: India answers %s: %s" % (civ, choice),
-            "respond_to_request",
-            id=offer["id"],
-            choice=choice,
-        )
     end_turn_forced(india, 176, "India abstains.")
     turn_comes(russia, "Russia", 176)
     congress = russia.answers("congress for its host", "congress")
@@ -2360,25 +2447,25 @@ def turn_177_congress_results(c):
     turn_comes(c, "Denmark", 177)
     congress = c.answers("congress after the session", "congress")
     c.equal(
-        "both resolutions are in force, named without the next session's proposals",
+        "the resolution that passed is in force, named without the next session's proposals",
         (congress["in_session"], [a["name"] for a in congress["active_resolutions"]]),
-        (False, ["Embargo City-States", "Ban Luxury: Citrus"]),
+        (False, ["Embargo City-States"]),
     )
     c.equal("between sessions Denmark still has one vote", congress["my_votes_total"], 1)
     c.equal(
-        "Spain proposes a repeal for the next session",
+        "Spain proposes a resolution for the next session",
         [(p["name"], p["proposed_by"]) for p in congress["proposals_awaiting_votes"]],
-        [("REPEAL: Ban Luxury: Citrus", "Spain")],
+        [("ENACT: World Religion: Hinduism", "Spain")],
     )
     briefing = c.answers("briefing on turn 177", "briefing")
     c.check(
         "the briefing says how the seats voted",
-        "ENACT: Ban Luxury: Citrus was passed. Its effects are now active.;"
-        " 2 for Yea from Russia; 1 for Yea from Poland; 1 for Nay from Denmark"
+        "ENACT: World Religion: Eastern Orthodoxy was not passed.;"
+        " 1 for Nay from Spain; 1 for Nay from Denmark; 1 for Nay from Poland; 2 for Yea from Russia"
         in [e["text"] for e in briefing["events"]],
         event_summaries(briefing),
     )
-    answer_requests(c, briefing, [("Spain", "statement")], "acknowledge")
+    answer_requests(c, briefing, [("Spain", "deal_offer")], "decline")
     for seat, civ in ((russia, "Russia"), (india, "India")):
         seat.answers("release_seat: %s" % civ, "release_seat")
         seat.mcp.close()

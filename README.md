@@ -4,14 +4,14 @@ A DLL Bazaar Plugin for Civilization 5 that allows an LLM with MCP functionality
 ## What you need
 
 - Civilization V with Brave New World, on Windows.
-- Bazaar, the multi-DLL mod loader, with its two mods: Bazaar Multi-DLL Mod Loader and Bazaar - VMC Bootstrap (required). Each release of this plugin says which Bazaar versions it runs on. Releases for a Bazaar version that is not on Steam yet are GitHub pre-releases, named for that Bazaar version.
+- Bazaar, the multi-DLL mod loader, with its two mods: Bazaar 0.5 - Multi-DLL Mod Loader and Bazaar - VMC Bootstrap (required). Each release of this plugin says which Bazaar versions it runs on. Releases for a Bazaar version that is not on Steam yet are GitHub pre-releases, named for that Bazaar version.
 - An MCP client on the same PC, such as Claude Code.
 
 ## Installing
 
 1. Install Bazaar's two mods.
 2. Download the `.civ5mod` file from this plugin's release on GitHub, and put it in `Documents\My Games\Sid Meier's Civilization 5\MODS`.
-3. In the game's Mods menu, turn on Bazaar - VMC Bootstrap (required), Bazaar Multi-DLL Mod Loader and MCP Server for Bazaar.
+3. In the game's Mods menu, turn on Bazaar - VMC Bootstrap (required), Bazaar 0.5 - Multi-DLL Mod Loader and MCP Server for Bazaar.
 4. Start or load a single-player game. While it runs, the server is at `http://127.0.0.1:7676/mcp`.
 5. Connect your MCP client to that address. For Claude Code: `claude mcp add --transport http civ5 http://127.0.0.1:7676/mcp`
 

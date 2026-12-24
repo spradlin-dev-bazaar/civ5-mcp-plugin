@@ -4,7 +4,7 @@ A DLL Bazaar Plugin for Civilization 5 that allows an LLM with MCP functionality
 ## What you need
 
 - Civilization V with Brave New World, on Windows.
-- Bazaar, the multi-DLL mod loader, with its two mods: Bazaar Multi-DLL Mod Loader and Bazaar - VMC Bootstrap (required). Each release of this plugin says which Bazaar version it requires.
+- Bazaar, the multi-DLL mod loader, with its two mods: Bazaar Multi-DLL Mod Loader and Bazaar - VMC Bootstrap (required). Each release of this plugin says which Bazaar versions it runs on. Releases for a Bazaar version that is not on Steam yet are GitHub pre-releases, named for that Bazaar version.
 - An MCP client on the same PC, such as Claude Code.
 
 ## Installing

@@ -18,7 +18,7 @@
 
 #define PLUGIN_EXPORT extern "C" __declspec(dllexport)
 
-CIV_PLUGIN_EXPORT_API_VERSION;
+CIV_PLUGIN_DESCRIPTION("MCPServer", "MCP Server (Bazaar 0.6)", MCP_SERVER_VERSION);
 
 static const CivHostInfo* s_host = 0;
 
@@ -39,44 +39,44 @@ static void Check(int result, const char* hook)
 		Log("could not register %s (result %d)", hook, result);
 }
 
-static bool BeforeGameUpdate(CvGame* self)
+static bool BeforeGameUpdate(CivHookCall&, CvGame* self)
 {
 	McpBridge::Get().Tick();
 	return false;
 }
 
-static void AfterGameRead(CvGame* self, FDataStream& kStream)
+static void AfterGameRead(const CivHookCall&, CvGame* self, FDataStream& kStream)
 {
 	McpBridge::Get().NoteGameLoaded();
 }
 
-static void AfterDllPlayerIsHuman(const CvDllPlayer* self, bool& result)
+static void AfterDllPlayerIsHuman(const CivHookCall&, const CvDllPlayer* self, bool& result)
 {
 	result = result && McpEngineSeesAsHuman(self->GetID());
 }
 
-static void AfterDllPreGameIsHuman(CvDllPreGame* self, PlayerTypes ePlayer, bool& result)
+static void AfterDllPreGameIsHuman(const CivHookCall&, CvDllPreGame* self, PlayerTypes ePlayer, bool& result)
 {
 	result = result && McpEngineSeesAsHuman(ePlayer);
 }
 
-static bool BeforeSendRequest(PlayerTypes eFrom, PlayerTypes eTo, DiploUIStateTypes eState, DiploMessageTypes eMessage, const char* szMessage, LeaderheadAnimationTypes eAnimation, int iExtraGameData)
+static bool BeforeSendRequest(CivHookCall&, PlayerTypes& eFrom, PlayerTypes& eTo, DiploUIStateTypes& eState, DiploMessageTypes& eMessage, const char*& szMessage, LeaderheadAnimationTypes& eAnimation, int& iExtraGameData)
 {
 	return McpInterceptRequest(eFrom, eTo, eState, szMessage, iExtraGameData);
 }
 
-static bool BeforeSendDealRequest(PlayerTypes eFrom, PlayerTypes eTo, CvDeal* pDeal, DiploUIStateTypes eState, DiploMessageTypes eMessage, const char* szMessage, LeaderheadAnimationTypes eAnimation)
+static bool BeforeSendDealRequest(CivHookCall&, PlayerTypes& eFrom, PlayerTypes& eTo, CvDeal*& pDeal, DiploUIStateTypes& eState, DiploMessageTypes& eMessage, const char*& szMessage, LeaderheadAnimationTypes& eAnimation)
 {
 	return McpInterceptDealRequest(eFrom, eTo, pDeal, eState, szMessage);
 }
 
-static bool BeforeEqualizeDeal(CvDealAI* self, CvDeal* pDeal, PlayerTypes eOtherPlayer, bool bDontChangeMyExistingItems, bool bDontChangeTheirExistingItems, bool& bDealGoodToBeginWith, bool& bCantMatchOffer, bool& result)
+static bool BeforeEqualizeDeal(CivHookCall&, CvDealAI* self, CvDeal*& pDeal, PlayerTypes& eOtherPlayer, bool& bDontChangeMyExistingItems, bool& bDontChangeTheirExistingItems, bool& bDealGoodToBeginWith, bool& bCantMatchOffer, bool& result)
 {
 	McpBeginEqualizing(eOtherPlayer);
 	return false;
 }
 
-static void AfterEqualizeDeal(CvDealAI* self, CvDeal* pDeal, PlayerTypes eOtherPlayer, bool bDontChangeMyExistingItems, bool bDontChangeTheirExistingItems, bool& bDealGoodToBeginWith, bool& bCantMatchOffer, bool& result)
+static void AfterEqualizeDeal(const CivHookCall&, CvDealAI* self, CvDeal* pDeal, PlayerTypes eOtherPlayer, bool bDontChangeMyExistingItems, bool bDontChangeTheirExistingItems, bool& bDealGoodToBeginWith, bool& bCantMatchOffer, bool& result)
 {
 	McpEndEqualizing();
 }
@@ -86,7 +86,7 @@ static bool ReplaceIsDealWithHumanAcceptable(CivHooks::CvDealAI_IsDealWithHumanA
 	return original(self, pDeal, McpEqualizingWith(eOtherPlayer), iTotalValueToMe, iValueImOffering, iValueTheyreOffering, iAmountOverWeWillRequest, iAmountUnderWeWillOffer, bCantMatchOffer);
 }
 
-static void AfterRegisterGame(lua_State* L)
+static void AfterRegisterGame(const CivHookCall&, lua_State* L)
 {
 	McpAddGameMethods(s_host, L);
 }
@@ -121,29 +121,27 @@ static void DealResolved(int fromPlayer, int toPlayer, int actingPlayer, bool ac
 	McpNoteDealResolved((PlayerTypes)fromPlayer, (PlayerTypes)toPlayer, (PlayerTypes)actingPlayer, accepted, finalized);
 }
 
-PLUGIN_EXPORT bool CivPluginEntry(const CivHostInfo* host, CivPluginInfo* plugin)
+PLUGIN_EXPORT bool CivPluginEntry(const CivHostInfo* host)
 {
 	s_host = host;
 	// VC++ 2008 doesn't guard a function's static, and the game and UI threads could both build it on first use.
 	McpBridge::Get();
-	plugin->name = "MCP Server for Bazaar";
-	plugin->version = MCP_SERVER_VERSION;
 	Check(CivRegisterBefore<CivHooks::CvGame_update>(host, &BeforeGameUpdate), "before CvGame::update");
 	Check(CivRegisterAfter<CivHooks::CvGame_Read>(host, &AfterGameRead), "after CvGame::Read");
-	Check(host->RegisterHook(host->pluginIndex, CivHooks::CvDllPlayer_IsHuman::ID, CIV_HOOK_AFTER, (void*)&AfterDllPlayerIsHuman), "after CvDllPlayer::IsHuman");
-	Check(host->RegisterHook(host->pluginIndex, CivHooks::CvDllPreGame_isHuman::ID, CIV_HOOK_AFTER, (void*)&AfterDllPreGameIsHuman), "after CvDllPreGame::isHuman");
+	Check(host->RegisterHook(host->pluginIndex, CivHooks::CvDllPlayer_IsHuman::ID, CIV_HOOK_AFTER, (void*)&AfterDllPlayerIsHuman, 0), "after CvDllPlayer::IsHuman");
+	Check(host->RegisterHook(host->pluginIndex, CivHooks::CvDllPreGame_isHuman::ID, CIV_HOOK_AFTER, (void*)&AfterDllPreGameIsHuman, 0), "after CvDllPreGame::isHuman");
 	Check(CivRegisterBefore<CivHooks::CvDiplomacyRequests_SendRequest>(host, &BeforeSendRequest), "before CvDiplomacyRequests::SendRequest");
 	Check(CivRegisterBefore<CivHooks::CvDiplomacyRequests_SendDealRequest>(host, &BeforeSendDealRequest), "before CvDiplomacyRequests::SendDealRequest");
 	Check(CivRegisterBefore<CivHooks::CvDealAI_DoEqualizeDealWithHuman>(host, &BeforeEqualizeDeal), "before CvDealAI::DoEqualizeDealWithHuman");
 	Check(CivRegisterAfter<CivHooks::CvDealAI_DoEqualizeDealWithHuman>(host, &AfterEqualizeDeal), "after CvDealAI::DoEqualizeDealWithHuman");
 	Check(CivRegisterReplace<CivHooks::CvDealAI_IsDealWithHumanAcceptable>(host, &ReplaceIsDealWithHumanAcceptable), "replace CvDealAI::IsDealWithHumanAcceptable");
 	Check(CivRegisterAfter<CivHooks::CvLuaGame_RegisterMembers>(host, &AfterRegisterGame), "after CvLuaGame::RegisterMembers");
-	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_IS_PLUGIN_CONTROLLED_PLAYER, (void*)static_cast<CivPlayerQueryFn>(&IsPluginControlledPlayer)), "IsPluginControlledPlayer");
-	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_KEEP_DEAD_SLOT_OPEN, (void*)static_cast<CivPlayerQueryFn>(&KeepDeadSlotOpen)), "KeepDeadSlotOpen");
-	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_POPUP_RAISED, (void*)static_cast<CivPopupRaisedFn>(&PopupRaised)), "PopupRaised");
-	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_NOTIFICATION_ADDED, (void*)static_cast<CivNotificationAddedFn>(&NotificationAdded)), "NotificationAdded");
-	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_DEAL_RESOLVED, (void*)static_cast<CivDealResolvedFn>(&DealResolved)), "DealResolved");
-	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_UNIT_ORDERS_CANCELLED, (void*)static_cast<CivUnitOrdersCancelledFn>(&UnitOrdersCancelled)), "UnitOrdersCancelled");
+	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_IS_PLUGIN_CONTROLLED_PLAYER, (void*)static_cast<CivPlayerQueryFn>(&IsPluginControlledPlayer), 0), "IsPluginControlledPlayer");
+	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_KEEP_DEAD_SLOT_OPEN, (void*)static_cast<CivPlayerQueryFn>(&KeepDeadSlotOpen), 0), "KeepDeadSlotOpen");
+	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_POPUP_RAISED, (void*)static_cast<CivPopupRaisedFn>(&PopupRaised), 0), "PopupRaised");
+	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_NOTIFICATION_ADDED, (void*)static_cast<CivNotificationAddedFn>(&NotificationAdded), 0), "NotificationAdded");
+	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_DEAL_RESOLVED, (void*)static_cast<CivDealResolvedFn>(&DealResolved), 0), "DealResolved");
+	Check(host->RegisterHandHook(host->pluginIndex, CIV_HAND_UNIT_ORDERS_CANCELLED, (void*)static_cast<CivUnitOrdersCancelledFn>(&UnitOrdersCancelled), 0), "UnitOrdersCancelled");
 	return true;
 }
 

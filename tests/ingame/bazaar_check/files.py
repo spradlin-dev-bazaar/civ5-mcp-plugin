@@ -19,9 +19,9 @@ import tempfile
 import time
 from xml.etree import ElementTree
 
-from . import CheckError
+from . import CheckError, dlls
 
-ORDER_FILE = os.path.join("ModUserData", "Bazaar plugin order.txt")
+ORDER_FILE = os.path.join("ModUserData", "bazaar-plugin-order-by-id.txt")
 SAVES = os.path.join("ModdedSaves", "single")
 AUTOSAVES = os.path.join(SAVES, "auto")
 CONFIG = "config.ini"
@@ -50,7 +50,7 @@ RUN_LOCK = "Bazaar check running"
 # A run changes files within seconds of its last mark; later changes count as the player's, even a game's own after
 # its run was stopped, which is why the Mods menu choices and the lines in RUN_LINES go back whatever their age.
 SINCE_MARGIN = 30
-ORDER_KEYS = {"file", "skip", "use_both_with"}
+ORDER_KEYS = {"file", "skip", "use_both_with", "settings"}
 
 ModInfo = collections.namedtuple("ModInfo", "id version name dependencies")
 Dependency = collections.namedtuple("Dependency", "id title low high")
@@ -128,8 +128,20 @@ def unpack(package, folder):
     return folder
 
 
+def setting_text(value):
+    """A setting's value as the order file holds it: on or off, digits, or a choice's name; None for any other value."""
+    if type(value) is bool:
+        return "on" if value else "off"
+    if type(value) is int:
+        return str(value)
+    if isinstance(value, str) and dlls.is_name(value):
+        return value
+    return None
+
+
 def order_entry_problem(entry):
-    """An entry is a DLL's name, or a {file, skip, use_both_with} table; returns what is wrong with it, or None."""
+    """An entry is a DLL's name, or a {file, skip, use_both_with, settings} table; returns what is wrong with it, or
+    None."""
     if isinstance(entry, str):
         return None
     if not isinstance(entry, dict) or type(entry.get("file")) is not str:
@@ -142,14 +154,48 @@ def order_entry_problem(entry):
     partners = entry.get("use_both_with", [])
     if type(partners) is not list or not all(isinstance(f, str) for f in partners):
         return "use_both_with is not a list of DLL names"
+    settings = entry.get("settings", {})
+    readable = isinstance(settings, dict) and all(dlls.is_name(n) and setting_text(v) for n, v in settings.items())
+    if not readable:
+        return "settings is not a table of setting names, each with true, false, a whole number or a choice's name"
     return None
 
 
-def order_line(entry):
+def plugin_keys(folders):
+    """Each plugin DLL in the mods in folders, by its name in lower case, with the mod ID and the plugin ID by which
+    Bazaar knows it; None for a name that two plugin DLLs share."""
+    keys = {}
+    for folder in folders:
+        info = read_modinfo(folder)
+        if info is None:
+            raise CheckError("%s has no single mod description, so the checks cannot tell its plugins' mod ID" % folder)
+        for path in glob.glob(os.path.join(glob.escape(folder), "**", "*.dll"), recursive=True):
+            plugin = dlls.plugin_id(path)
+            if plugin is not None:
+                name = os.path.basename(path).lower()
+                keys[name] = None if name in keys else (info.id, plugin)
+    return keys
+
+
+def shared_name_problem(dll):
+    return "names %s, which two plugin DLLs share, whether in two mods or in two folders of one mod" % dll
+
+
+def order_line(entry, keys):
     if isinstance(entry, str):
         entry = {"file": entry}
-    fields = ["skip" if entry.get("skip") else "load", entry["file"], "", ""] + entry.get("use_both_with", [])
-    return "\t".join(fields) + "\r\n"
+    fields = ["skip" if entry.get("skip") else "load"]
+    for dll in [entry["file"]] + entry.get("use_both_with", []):
+        key = keys.get(dll.lower(), False)
+        if key is False:
+            raise CheckError("plugin_order names %s, which no checked mod holds as a plugin" % dll)
+        if key is None:
+            raise CheckError("plugin_order " + shared_name_problem(dll))
+        fields += list(key)
+    lines = ["\t".join(fields)]
+    for name, value in entry.get("settings", {}).items():
+        lines.append("\t".join(["setting", *fields[1:3], name, setting_text(value)]))
+    return "".join(line + "\r\n" for line in lines)
 
 
 def and_list(names):
@@ -310,7 +356,7 @@ class PlayerFiles:
         staged = [self.stage(source, staging) for source in sources]
         targets = [os.path.normcase(target) for _, target in staged]
         if len(set(targets)) != len(targets):
-            raise CheckError("mods lists two that go into the same folder in MODS: keep one")
+            raise CheckError("mods and mods_off list two mods that go into the same folder in MODS: keep one")
         return staged
 
     def changed_by(self, staged):
@@ -318,7 +364,7 @@ class PlayerFiles:
         return [os.path.basename(target) for folder, target in staged if not in_place(folder, target)]
 
     def install(self, staged):
-        """Returns the folders holding what the game should load."""
+        """Returns the folder holding each staged mod, in the order staged."""
         for folder, target in staged:
             if in_place(folder, target):
                 continue
@@ -581,12 +627,15 @@ class PlayerFiles:
         """A full-screen game in the background stops answering, and nobody is at the keyboard to bring it back."""
         self.set_lines(GRAPHICS, {FULL_SCREEN: FULL_SCREEN + " = 0"})
 
-    def use_plugin_order(self, entries):
-        """Bazaar loads every listed plugin, in its own order, when the order file is empty."""
+    def use_plugin_order(self, entries, folders=()):
+        """Bazaar loads every plugin it finds, in its own order, when the order file is empty. The entries name DLLs,
+        which are read from the mods in folders for the IDs that Bazaar's order names plugins by."""
+        keys = plugin_keys(folders)
+        lines = "".join(order_line(entry, keys) for entry in entries)
         path = self.path(ORDER_FILE)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8", newline="") as f:
-            f.write("".join(order_line(entry) for entry in entries))
+            f.write(lines)
 
     def log(self, name, since):
         """The log's lines if the game wrote it since then. Bazaar empties its log only when it first writes, so an

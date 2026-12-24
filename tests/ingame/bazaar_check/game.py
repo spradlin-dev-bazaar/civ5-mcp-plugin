@@ -40,6 +40,41 @@ def print_now(text):
     print(text, flush=True)
 
 
+class CarryOnWhenUnread:
+    """Stands in for stdout, so that a run whose reader has gone, such as a program that ran the check and was then
+    killed, still finishes: it puts everything back and ends with the exit code that says whether the checks passed."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+    def write(self, text):
+        return self._carry_on(self.stream.write, text)
+
+    def flush(self):
+        return self._carry_on(self.stream.flush)
+
+    def _carry_on(self, do, *args):
+        try:
+            return do(*args)
+        except OSError:
+            # Windows says EINVAL here, not BrokenPipeError. Python's own flush at exit would fail too, and change the
+            # exit code.
+            nul = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nul, self.stream.fileno())
+            os.close(nul)
+            return do(*args)
+
+
+def make_output_safe():
+    """For each program that runs checks. Piped, Python writes cp1252, and a character it lacks would end a run at the
+    line that holds it, as would a reader that has gone."""
+    sys.stdout.reconfigure(errors="replace")
+    sys.stdout = CarryOnWhenUnread(sys.stdout)
+
+
 def has_console():
     # isatty takes input from NUL, which a program running the check in the background gives it, for a console.
     try:
@@ -410,6 +445,12 @@ class Game:
         turn = self.turn()
         self.lua(IN_GAME, READY_TO_END)
 
+        def ready():
+            if self.blocker()[0] == NOT_BLOCKED:
+                return True
+            self.close_popups()
+            return False
+
         def next_turn():
             if self.lua(IN_GAME, END_TURN % {"turn": turn}) == ["true"]:
                 return True
@@ -417,7 +458,7 @@ class Game:
             return False
 
         try:
-            self.wait("turn %d ready to end" % turn, lambda: self.blocker()[0] == NOT_BLOCKED, 20)
+            self.wait("turn %d ready to end" % turn, ready, 20)
             self.wait("turn %d starting" % (turn + 1), next_turn, timeout)
         except GameClosed:
             raise
@@ -552,10 +593,11 @@ class Game:
 @contextlib.contextmanager
 def session(game, seed=None, staged=(), saves=(), windowed=False):
     """Install the staged mods into MODS, start the game, with these seeds unless seed is None and in a window if
-    windowed, and yield the folders the game loads the mods from. Afterwards close the game and put back everything the
-    run changed: MODS, the Mods menu's choices, the plugin order, config.ini, the display settings, the autosaves and
-    the saves of these names. A problem putting things back is reported without hiding the error that ended the run.
-    Preflight must have found the game closed, since installing replaces folders a running game holds."""
+    windowed, and yield the folder the game loads each staged mod from, in the order staged. Afterwards close the game
+    and put back everything the run changed: MODS, the Mods menu's choices, the plugin order, config.ini, the display
+    settings, the autosaves and the saves of these names. A problem putting things back is reported without hiding the
+    error that ended the run. Preflight must have found the game closed, since installing replaces folders a running
+    game holds."""
     copies = game.files.copy_aside(saves, game.files.changed_by(staged), windowed)
     try:
         expected = game.files.install(staged)

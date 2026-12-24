@@ -3,12 +3,12 @@
   <PropertyGroup>
     <Configuration Condition=" '$(Configuration)' == '' ">Default</Configuration>
     <ProjectGuid>{4274e3af-5455-49a8-8537-72bcbaf409d5}</ProjectGuid>
-    <Name>MCP Server for Bazaar</Name>
-    <Guid>711bc357-776e-4505-8bba-1bcf9a8a05ba</Guid>
+    <Name>MCP Server (Bazaar 0.6)</Name>
+    <Guid>03fb4f21-0766-4044-8fbb-3e3e8a0f0567</Guid>
     <ModVersion>5</ModVersion>
     <Stability>Experimental</Stability>
     <Teaser>Runs a local MCP server so an AI model can play Civilization V.</Teaser>
-    <Description>Runs an MCP server on this PC at http://127.0.0.1:7676/mcp. An AI model connected through an MCP client on the same PC, such as Claude Code, can play your civilization, a teammate or an opponent. Adds a Message Center button, where you can chat with the AIs and see what the AIs on your team are doing. Single player only. It is a plugin for the Bazaar Multi-DLL Mod Loader, which needs Bazaar - VMC Bootstrap (required); the game won't turn this mod on without both. Requires Bazaar 0.5.0 or newer. This is MCP Server for Bazaar 0.3.5, built with the Bazaar 0.5.3 SDK.</Description>
+    <Description>Runs an MCP server on this PC at http://127.0.0.1:7676/mcp. An AI model connected through an MCP client on the same PC, such as Claude Code, can play your civilization, a teammate or an opponent. Adds a Message Center button, where you can chat with the AIs and see what the AIs on your team are doing. Single player only. It is a plugin for Bazaar 0.6 - Multi-DLL Mod Loader, which needs Bazaar - VMC Bootstrap (required); the game won't turn this mod on without both. Runs on Bazaar 0.6.0 or a later 0.6 release. This is MCP Server (Bazaar 0.6) 0.3.5, built with the Bazaar 0.6.0 SDK.</Description>
     <Authors>maddachshund (spradlin-dev)</Authors>
     <SpecialThanks>
     </SpecialThanks>
@@ -35,8 +35,8 @@
       </Association>
       <Association>
         <Type>Mod</Type>
-        <Name>Bazaar Multi-DLL Mod Loader</Name>
-        <Id>b829cadb-b570-46c5-a0ba-419434eb6398</Id>
+        <Name>Bazaar 0.6 - Multi-DLL Mod Loader</Name>
+        <Id>f2719381-da26-4a86-8d2e-5fd533a77ba9</Id>
         <MinVersion>0</MinVersion>
         <MaxVersion>999</MaxVersion>
       </Association>
@@ -51,13 +51,7 @@
         <MaxVersion>999</MaxVersion>
       </Association>
     </ModBlockers>
-    <ModActions>
-      <Action>
-        <Set>OnModActivated</Set>
-        <Type>UpdateDatabase</Type>
-        <FileName>MCPServer.sql</FileName>
-      </Action>
-    </ModActions>
+    <ModActions />
     <ModContent>
       <Content>
         <Type>InGameUIAddin</Type>
@@ -88,10 +82,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="MCPServer.dll">
-      <SubType>Lua</SubType>
-      <ImportIntoVFS>False</ImportIntoVFS>
-    </Content>
-    <Content Include="MCPServer.sql">
       <SubType>Lua</SubType>
       <ImportIntoVFS>False</ImportIntoVFS>
     </Content>

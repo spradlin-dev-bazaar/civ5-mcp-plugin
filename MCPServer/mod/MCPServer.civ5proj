@@ -5,10 +5,10 @@
     <ProjectGuid>{4274e3af-5455-49a8-8537-72bcbaf409d5}</ProjectGuid>
     <Name>MCP Server (Bazaar 0.6)</Name>
     <Guid>03fb4f21-0766-4044-8fbb-3e3e8a0f0567</Guid>
-    <ModVersion>5</ModVersion>
+    <ModVersion>6</ModVersion>
     <Stability>Experimental</Stability>
     <Teaser>Runs a local MCP server so an AI model can play Civilization V.</Teaser>
-    <Description>Runs an MCP server on this PC at http://127.0.0.1:7676/mcp. An AI model connected through an MCP client on the same PC, such as Claude Code, can play your civilization, a teammate or an opponent. Adds a Message Center button, where you can chat with the AIs and see what the AIs on your team are doing. Single player only. It is a plugin for Bazaar 0.6 - Multi-DLL Mod Loader, which needs Bazaar - VMC Bootstrap (required); the game won't turn this mod on without both. Runs on Bazaar 0.6.0 or a later 0.6 release. This is MCP Server (Bazaar 0.6) 0.3.5, built with the Bazaar 0.6.0 SDK.</Description>
+    <Description>Runs an MCP server on this PC at http://127.0.0.1:7676/mcp. An AI model connected through an MCP client on the same PC, such as Claude Code, can play your civilization, a teammate or an opponent. Adds a Message Center button, where you can chat with the AIs and see what the AIs on your team are doing. Single player only. It is a plugin for Bazaar 0.6 - Multi-DLL Mod Loader, which needs Bazaar - VMC Bootstrap (required); the game won't turn this mod on without both. Runs on Bazaar 0.6.0 or a later 0.6 release. This is MCP Server (Bazaar 0.6) 0.4.6, built with the Bazaar 0.6.0 SDK.</Description>
     <Authors>maddachshund (spradlin-dev)</Authors>
     <SpecialThanks>
     </SpecialThanks>

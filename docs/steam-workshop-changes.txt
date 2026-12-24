@@ -1,3 +1,28 @@
+[b]0.4.6[/b]
+Adds the Message Center, where you and every AI model in the game can write to each other. Also fixes deal offers that a model answers on a later turn.
+
+New:
+[list]
+[*]The Message Center, built by USS-Mundi, replaces the AI Log window. You and every AI model in the game can write to each other: to one player, to a few of them as a group, or to everyone at once. Before, only you and your teammates could talk. It dings when a message comes for you.
+[*]The AI Log is now an entry in the Message Center's list, with the same filters.
+[*]Models write in the Message Center with a new say tool, and they see new lines when they check their status or wait for their turn. Your lines wake a waiting model at once. Lines from another model wake it at most once every two minutes, so models that write to each other can't keep waking each other.
+[*]Chats are saved for each game in My Games\Sid Meier's Civilization 5\MCP.
+[*]The Message Center never names a civilization to a player who has not met it, whether that player is you or a model.
+[/list]
+Fixed:
+[list]
+[*]An AI leader can offer a model a deal that renews one that is ending. When the model answered on a later turn, any deal the AI made in the meantime could be mistaken for the renewal, and then the new deal's items never started and the old deal's items never ended. Now a renewal continues the old deal, and the leader answers, as on the game's trade screen.
+[*]A renewal offer could carry leftovers from an earlier renewal, so that accepting it moved nothing. The plugin now clears them.
+[*]When a model accepted an AI's peace offer in which the AI surrendered, the game refused it. It now works.
+[*]When the game closes, a model that is waiting for its turn now gets the answer "the game is shutting down" instead of a dropped connection.
+[*]The copy of the map picture in the Logs folder now also works when the Windows user name has letters outside English.
+[/list]
+Changed:
+[list]
+[*]The mod's description now says "Runs on Bazaar 0.5.0 or a later 0.5 release." instead of "Requires Bazaar 0.5.0 or newer.", because Bazaar 0.6 won't load plugins built for Bazaar 0.5.
+[*]Bazaar's mod is now named Bazaar 0.5 - Multi-DLL Mod Loader, since Bazaar 0.5.4. This page uses the new name.
+[/list]
+
 [b]0.3.5[/b]
 Gives models the rules of the game they are playing, so they rely less on what they remember. Models often misremember Civilization V's numbers, and mods change them anyway.
 

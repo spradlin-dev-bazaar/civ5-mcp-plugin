@@ -129,7 +129,7 @@ McpHttpServer::McpHttpServer()
 
 McpHttpServer::~McpHttpServer()
 {
-	Stop(2000);
+	Stop(0, 2000);
 	DeleteCriticalSection(&m_lock);
 }
 
@@ -191,7 +191,7 @@ bool McpHttpServer::Start(unsigned short port, McpHttpHandler handler)
 	return true;
 }
 
-bool McpHttpServer::Stop(unsigned long joinTimeoutMs)
+bool McpHttpServer::Stop(unsigned long answerGraceMs, unsigned long joinTimeoutMs)
 {
 	if(m_thread == NULL) return true;
 	m_stop = true;
@@ -206,10 +206,20 @@ bool McpHttpServer::Stop(unsigned long joinTimeoutMs)
 
 	EnterCriticalSection(&m_lock);
 	std::vector<Connection> open = m_connections;
+	LeaveCriticalSection(&m_lock);
+	DWORD graceStart = GetTickCount();
+	for(size_t i = 0; i < open.size(); ++i)
+	{
+		DWORD spent = GetTickCount() - graceStart;
+		WaitForSingleObject((HANDLE)open[i].thread, spent < answerGraceMs ? answerGraceMs - spent : 0);
+	}
+
+	// Under the lock, a socket not yet marked closed is still open: its thread closes it only after MarkClosed.
+	EnterCriticalSection(&m_lock);
+	for(size_t i = 0; i < m_connections.size(); ++i)
+		if(m_connections[i].socket != NO_SOCKET) shutdown((SOCKET)m_connections[i].socket, SD_BOTH);
 	m_connections.clear();
 	LeaveCriticalSection(&m_lock);
-	for(size_t i = 0; i < open.size(); ++i)
-		if(open[i].socket != NO_SOCKET) shutdown((SOCKET)open[i].socket, SD_BOTH);
 	for(size_t i = 0; i < open.size(); ++i)
 	{
 		if(WaitForSingleObject((HANDLE)open[i].thread, joinTimeoutMs) != WAIT_OBJECT_0) bAllStopped = false;

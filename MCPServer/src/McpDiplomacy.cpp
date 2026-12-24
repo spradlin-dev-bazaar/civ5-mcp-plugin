@@ -36,6 +36,8 @@ namespace
 		int extra; // the game's extra data: the city-state or third civilization the request is about
 		bool hasDeal;
 		CvDeal deal;
+		bool renews;
+		CvDeal renewed;
 	};
 	std::vector<DiploRequest> s_requests;
 	int s_seq = 0;
@@ -167,8 +169,7 @@ namespace
 		if(d.GetPeaceTreatyType() != NO_PEACE_TREATY_TYPE) o["peace_treaty"] = J(true);
 		if(d.GetSurrenderingPlayer() != NO_PLAYER) o["surrendering"] = J(CivName(d.GetSurrenderingPlayer()));
 		JArr items;
-		CvDeal& deal = const_cast<CvDeal&>(d); // the item list only has non-const iteration
-		for(TradedItemList::iterator it = deal.m_TradedItems.begin(); it != deal.m_TradedItems.end(); ++it)
+		for(TradedItemList::const_iterator it = d.m_TradedItems.begin(); it != d.m_TradedItems.end(); ++it)
 		{
 			JObj i;
 			i["given_by"] = J(CivName(it->m_eFromPlayer));
@@ -232,6 +233,112 @@ namespace
 			if(s_requests[i].id == id) { s_requests.erase(s_requests.begin() + i); return; }
 	}
 
+	bool TakeMark(PlayerTypes eAI, CvDeal& taken)
+	{
+		CvDiplomacyAI* ai = GET_PLAYER(eAI).GetDiplomacyAI();
+		CvDeal* pMarked = ai->GetDealToRenew();
+		if(!pMarked) return false;
+		taken = *pMarked;
+		ai->ClearDealToRenew();
+		return true;
+	}
+
+	// The game keeps this mark only while the human's trade screen is open, and while it stands it miscounts every deal
+	// either civilization makes. A model can take turns to answer, so the mark comes off at once and goes back only
+	// while the offer is accepted.
+	bool TakeRenewalMark(PlayerTypes eFrom, PlayerTypes eTo, CvDeal& renewed)
+	{
+		CvDeal* pMarked = GET_PLAYER(eFrom).GetDiplomacyAI()->GetDealToRenew();
+		return pMarked && pMarked->GetOtherPlayer(eFrom) == eTo && TakeMark(eFrom, renewed);
+	}
+
+	bool SameDeal(const CvDeal& a, const CvDeal& b)
+	{
+		if(a.m_eFromPlayer != b.m_eFromPlayer || a.m_eToPlayer != b.m_eToPlayer || a.m_iStartTurn != b.m_iStartTurn || a.m_iDuration != b.m_iDuration) return false;
+		if(a.m_TradedItems.size() != b.m_TradedItems.size()) return false;
+		TradedItemList::const_iterator x = a.m_TradedItems.begin(), y = b.m_TradedItems.begin();
+		for(; x != a.m_TradedItems.end(); ++x, ++y)
+			if(x->m_eItemType != y->m_eItemType || x->m_eFromPlayer != y->m_eFromPlayer || x->m_iData1 != y->m_iData1 || x->m_iData2 != y->m_iData2) return false;
+		return true;
+	}
+
+	// Deals have no id, and the game moves them from its current deals to its past ones, so a deal is found again by
+	// what it holds.
+	CvDeal* FindDealIn(PlayerTypes eOwner, const CvDeal& like, bool bCurrent)
+	{
+		CvGameDeals* pDeals = GC.getGame().GetGameDeals();
+		uint n = bCurrent ? pDeals->GetNumCurrentDeals(eOwner) : pDeals->GetNumHistoricDeals(eOwner);
+		for(uint i = 0; i < n; ++i)
+		{
+			CvDeal* p = bCurrent ? pDeals->GetCurrentDeal(eOwner, i) : pDeals->GetHistoricDeal(eOwner, i);
+			if(p && SameDeal(*p, like)) return p;
+		}
+		return NULL;
+	}
+
+	CvDeal* FindCurrentDeal(PlayerTypes eOwner, const CvDeal& like) { return FindDealIn(eOwner, like, true); }
+
+	CvDeal* FindDeal(PlayerTypes eOwner, const CvDeal& like)
+	{
+		CvDeal* p = FindCurrentDeal(eOwner, like);
+		return p ? p : FindDealIn(eOwner, like, false);
+	}
+
+	// DoAcceptedDeal renews whatever deal its AI has marked, so while a deal with that AI is judged and carried out, a
+	// mark it keeps for another civilization's waiting offer is set aside.
+	class MarkSetAside
+	{
+	public:
+		explicit MarkSetAside(PlayerTypes eAI) : m_eAI(eAI), m_bAside(TakeMark(eAI, m_aside)) {}
+		~MarkSetAside()
+		{
+			CvDeal* p = m_bAside ? FindDeal(m_eAI, m_aside) : NULL;
+			if(p) p->m_bConsideringForRenewal = true;
+		}
+
+	private:
+		PlayerTypes m_eAI;
+		CvDeal m_aside;
+		bool m_bAside;
+	};
+
+	// The match CvGameDeals::PrepareRenewDeal makes. FinalizeDeal then neither checks such an item nor starts it again:
+	// the old deal's transfer carries on.
+	bool CarriedOver(const CvDeal& renewed, const CvTradedItem& item)
+	{
+		if(CvDeal::GetItemTradeableState(item.m_eItemType) != CvDeal::DEAL_RENEWABLE) return false;
+		for(TradedItemList::const_iterator old = renewed.m_TradedItems.begin(); old != renewed.m_TradedItems.end(); ++old)
+			if(old->m_eItemType == item.m_eItemType && old->m_eFromPlayer == item.m_eFromPlayer && (item.m_eItemType != TRADE_ITEM_RESOURCES || old->m_iData1 == item.m_iData1)) return true;
+		return false;
+	}
+
+	std::string UnavailableReason(CvDeal& d, PlayerTypes eYou, const CvDeal* pCarriedFrom)
+	{
+		for(TradedItemList::iterator it = d.m_TradedItems.begin(); it != d.m_TradedItems.end(); ++it)
+		{
+			// The same test, with the same flags, that CvGameDeals::FinalizeDeal applies when the deal is accepted.
+			if(it->m_bToRenewed || (pCarriedFrom && CarriedOver(*pCarriedFrom, *it))) continue;
+			PlayerTypes eReceiver = (it->m_eFromPlayer == d.m_eFromPlayer) ? d.m_eToPlayer : d.m_eFromPlayer;
+			if(d.IsPossibleToTradeItem(it->m_eFromPlayer, eReceiver, it->m_eItemType, it->m_iData1, it->m_iData2, it->m_iData3, it->m_bFlag1, false, true)) continue;
+			std::string giver = (it->m_eFromPlayer == eYou) ? "you" : CivName(it->m_eFromPlayer);
+			switch(it->m_eItemType)
+			{
+			case TRADE_ITEM_PEACE_TREATY: return "you are already at peace with them";
+			case TRADE_ITEM_ALLOW_EMBASSY: return "the embassy is already in place";
+			case TRADE_ITEM_RESOURCES:
+			{
+				ResourceTypes eResource = (ResourceTypes)it->m_iData1;
+				if(GC.getResourceInfo(eResource)->getResourceUsage() == RESOURCEUSAGE_LUXURY && GET_PLAYER(eReceiver).getNumResourceAvailable(eResource) > 0)
+					return (eReceiver == eYou ? std::string("you already have ") : CivName(eReceiver) + " already has ") + ResourceName(eResource);
+				return giver + " no longer " + (giver == "you" ? "have " : "has ") + ResourceName(eResource) + " to spare";
+			}
+			case TRADE_ITEM_GOLD: return giver + " no longer " + (giver == "you" ? "have" : "has") + " the gold";
+			default: return "something in it is no longer available";
+			}
+		}
+		return "";
+	}
+
 	// Why a waiting request can no longer be answered; "" while it still can. A deal goes stale
 	// when the game would refuse any of its items now: peace already made, an embassy already
 	// exchanged, a resource traded away, gold spent.
@@ -239,24 +346,8 @@ namespace
 	{
 		if(!GET_PLAYER(r.from).isAlive()) return CivName(r.from) + " is no longer in the game";
 		if(!r.hasDeal) return "";
-		CvDeal& d = r.deal;
-		for(TradedItemList::iterator it = d.m_TradedItems.begin(); it != d.m_TradedItems.end(); ++it)
-		{
-			// The same test, with the same flags, that CvGameDeals::FinalizeDeal applies when the deal is accepted.
-			if(it->m_bToRenewed) continue;
-			PlayerTypes eReceiver = (it->m_eFromPlayer == d.m_eFromPlayer) ? d.m_eToPlayer : d.m_eFromPlayer;
-			if(d.IsPossibleToTradeItem(it->m_eFromPlayer, eReceiver, it->m_eItemType, it->m_iData1, it->m_iData2, it->m_iData3, it->m_bFlag1, false, true)) continue;
-			std::string giver = (it->m_eFromPlayer == r.to) ? "you" : CivName(it->m_eFromPlayer);
-			switch(it->m_eItemType)
-			{
-			case TRADE_ITEM_PEACE_TREATY: return "you are already at peace with them";
-			case TRADE_ITEM_ALLOW_EMBASSY: return "the embassy is already in place";
-			case TRADE_ITEM_RESOURCES: return giver + " no longer " + (giver == "you" ? "have " : "has ") + ResourceName((ResourceTypes)it->m_iData1) + " to spare";
-			case TRADE_ITEM_GOLD: return giver + " no longer " + (giver == "you" ? "have" : "has") + " the gold";
-			default: return "something in it is no longer available";
-			}
-		}
-		return "";
+		bool bCarried = r.renews && FindCurrentDeal(r.from, r.renewed);
+		return UnavailableReason(r.deal, r.to, bCarried ? &r.renewed : NULL);
 	}
 
 	// Drops a civilization's requests the game can no longer carry out and tells its model why, as a
@@ -279,7 +370,7 @@ namespace
 		return withdrawn;
 	}
 
-	void Record(PlayerTypes eTo, PlayerTypes eFrom, DiploUIStateTypes eState, const char* szMessage, int iExtra, const CvDeal* pDeal)
+	void Record(PlayerTypes eTo, PlayerTypes eFrom, DiploUIStateTypes eState, const char* szMessage, int iExtra, const CvDeal* pDeal, const CvDeal* pRenewed)
 	{
 		DiploRequest r;
 		r.id = ++s_seq;
@@ -291,6 +382,12 @@ namespace
 		r.extra = iExtra;
 		r.hasDeal = (pDeal != NULL);
 		if(pDeal) r.deal = *pDeal;
+		// A renewal offer copies the old deal, with its items' renewal flags from an earlier renewal. FinalizeDeal skips a
+		// flagged item, so accepting it later would move nothing; DoAcceptedDeal flags what it carries over itself.
+		for(TradedItemList::iterator it = r.deal.m_TradedItems.begin(); it != r.deal.m_TradedItems.end(); ++it)
+			it->m_bToRenewed = it->m_bFromRenewed = false;
+		r.renews = (pRenewed != NULL);
+		if(pRenewed) r.renewed = *pRenewed;
 		s_requests.push_back(r);
 		McpBridge::Get().LogLineFor(eTo, MCP_LOG_DIPLOMACY, McpFormat("Diplomacy #%d from %s (%s): ", r.id, CivName(eFrom).c_str(), StateName(eState)) + r.message);
 	}
@@ -599,35 +696,131 @@ namespace
 		return JVal(o);
 	}
 
+	int CurrentDealsBetween(PlayerTypes eOne, PlayerTypes eOther)
+	{
+		CvGameDeals* pDeals = GC.getGame().GetGameDeals();
+		int iCount = 0;
+		for(uint i = 0; i < pDeals->GetNumCurrentDeals(eOne); ++i)
+		{
+			CvDeal* d = pDeals->GetCurrentDeal(eOne, i);
+			if(d && d->GetOtherPlayer(eOne) == eOther) ++iCount;
+		}
+		return iCount;
+	}
+
+	// IsDealWithHumanAcceptable and DoAcceptedDeal read the price of peace from this cache. The game seeds it when its
+	// trade screen opens and clears it when the screen closes (CvDealAI::DoTradeScreenOpened, DoTradeScreenClosed).
+	class PeacePriceSeeded
+	{
+	public:
+		PeacePriceSeeded(CvPlayer* me, CvPlayer& other, bool bSeed) : m_ai(bSeed ? other.GetDealAI() : NULL)
+		{
+			if(!m_ai) return;
+			CvDiplomacyAI* d = other.GetDiplomacyAI();
+			PeaceTreatyTypes eOffer = d->GetTreatyWillingToOffer(me->GetID());
+			PeaceTreatyTypes eAccept = d->GetTreatyWillingToAccept(me->GetID());
+			CvDeal valuation = NewDeal(me->GetID(), other.GetID());
+			int iTheyGive = 0, iWeGive = 0;
+			if(eOffer > PEACE_TREATY_WHITE_PEACE)
+			{
+				m_ai->DoAddItemsToDealForPeaceTreaty(me->GetID(), &valuation, eOffer, true);
+				m_ai->GetDealValue(&valuation, iTheyGive, iWeGive, false);
+				m_ai->SetCachedValueOfPeaceWithHuman(-iTheyGive);
+			}
+			else if(eAccept > PEACE_TREATY_WHITE_PEACE)
+			{
+				m_ai->DoAddItemsToDealForPeaceTreaty(me->GetID(), &valuation, eAccept, false);
+				m_ai->GetDealValue(&valuation, iTheyGive, iWeGive, false);
+				m_ai->SetCachedValueOfPeaceWithHuman(iWeGive);
+			}
+			else m_ai->SetCachedValueOfPeaceWithHuman(0);
+		}
+		~PeacePriceSeeded()
+		{
+			if(m_ai) m_ai->SetCachedValueOfPeaceWithHuman(0);
+		}
+
+	private:
+		CvDealAI* m_ai;
+	};
+
+	struct DealVerdict
+	{
+		bool bOk;
+		int iToThem, iTheyGive, iWeGive;
+	};
+
+	// What CvDealAI::DoHumanOfferDealToThisAI decides; that function serves only the civilization on screen.
+	DealVerdict Verdict(CvPlayer* me, CvPlayer& other, CvDeal& deal)
+	{
+		DealVerdict v;
+		v.iToThem = v.iTheyGive = v.iWeGive = 0;
+		int iOver = 0, iUnder = 0;
+		bool bCantMatch = false;
+		v.bOk = other.GetDealAI()->IsDealWithHumanAcceptable(&deal, me->GetID(), v.iToThem, v.iTheyGive, v.iWeGive, iOver, iUnder, bCantMatch);
+		if(!v.bOk && !deal.IsPeaceTreatyTrade(me->GetID()) && v.iWeGive > v.iTheyGive) v.bOk = true; // a gift is always taken
+		return v;
+	}
+
+	std::string CarryOut(CvPlayer* me, CvPlayer& other, CvDeal& deal, const DealVerdict& v)
+	{
+		int iDealsBefore = CurrentDealsBetween(me->GetID(), other.GetID());
+		other.GetDealAI()->DoAcceptedDeal(me->GetID(), deal, v.iToThem, v.iTheyGive, v.iWeGive);
+		// The game adds each deal it carries out to the current deals. Only deals with them count: a war in the
+		// deal ends deals with others.
+		if(CurrentDealsBetween(me->GetID(), other.GetID()) > iDealsBefore) return "";
+		std::string why = UnavailableReason(deal, me->GetID(), NULL);
+		return "the game could not carry the deal out: " + (why.empty() ? std::string("something in it is no longer available") : why);
+	}
+
 	// The AI's verdict on a deal the model proposes, and what would make it acceptable.
 	JVal JudgeDeal(CvPlayer* me, CvPlayer& other, CvDeal& deal, bool bExecute, std::string& err)
 	{
-		CvDealAI* ai = other.GetDealAI();
-		int iToThem = 0, iTheyGive = 0, iWeGive = 0, iOver = 0, iUnder = 0;
-		bool bCantMatch = false;
-		bool bOk = ai->IsDealWithHumanAcceptable(&deal, me->GetID(), iToThem, iTheyGive, iWeGive, iOver, iUnder, bCantMatch);
-		if(!bOk && !deal.IsPeaceTreatyTrade(me->GetID()) && iWeGive > iTheyGive) bOk = true; // a gift is always taken
+		MarkSetAside aside(other.GetID());
+		DealVerdict v = Verdict(me, other, deal);
 		JObj o;
-		o["acceptable"] = J(bOk);
-		o["value_to_them"] = J(iToThem);
-		if(!bOk)
+		o["acceptable"] = J(v.bOk);
+		o["value_to_them"] = J(v.iToThem);
+		if(!v.bOk)
 		{
 			CvDeal copy(deal);
 			bool bGood = false, bCant = false;
-			ai->DoEqualizeDealWithHuman(&copy, me->GetID(), false, false, bGood, bCant);
+			other.GetDealAI()->DoEqualizeDealWithHuman(&copy, me->GetID(), false, false, bGood, bCant);
 			if(!bCant) o["what_would_work"] = DealJson(copy);
 			else o["what_would_work"] = J("nothing you have would balance this");
 		}
 		if(!bExecute) { o["deal"] = DealJson(deal); return JVal(o); }
-		if(!bOk)
+		if(!v.bOk)
 		{
-			err = (iToThem > -75 && iTheyGive < iWeGive * 5) ? "they refuse: not good enough for them" : "they refuse: insulting";
+			err = (v.iToThem > -75 && v.iTheyGive < v.iWeGive * 5) ? "they refuse: not good enough for them" : "they refuse: insulting";
 			return JVal(o);
 		}
-		ai->DoAcceptedDeal(me->GetID(), deal, iToThem, iTheyGive, iWeGive);
+		err = CarryOut(me, other, deal, v);
+		if(!err.empty()) return JVal(o);
 		o["ok"] = J(true);
 		o["deal"] = DealJson(deal);
 		return JVal(o);
+	}
+
+	// Accepts an AI's deal request the way its trade screen does: the human sends the deal back as their own offer.
+	std::string AcceptRequestDeal(CvPlayer* me, const DiploRequest& r)
+	{
+		CvPlayer& them = GET_PLAYER(r.from);
+		CvDeal deal(r.deal);
+		deal.SetFromPlayer(me->GetID());
+		deal.SetToPlayer(r.from);
+		MarkSetAside aside(r.from);
+		// With the mark back, DoAcceptedDeal renews the old deal as it does for an offer accepted on screen.
+		CvDeal* pRenewed = r.renews ? FindDeal(r.from, r.renewed) : NULL;
+		if(pRenewed) pRenewed->m_bConsideringForRenewal = true;
+		PeacePriceSeeded price(me, them, deal.IsPeaceTreatyTrade(me->GetID()));
+		DealVerdict v = Verdict(me, them, deal);
+		if(!v.bOk)
+		{
+			if(pRenewed) them.GetDiplomacyAI()->ClearDealToRenew();
+			return pRenewed ? "they want more than this to renew the deal, so the offer is withdrawn" : "they no longer want this deal, so the offer is withdrawn";
+		}
+		return CarryOut(me, them, deal, v);
 	}
 
 	CvPlayer* OtherMajor(CvPlayer* me, const JObj& args, std::string& err)
@@ -762,15 +955,21 @@ bool McpInterceptRequest(PlayerTypes eFrom, PlayerTypes eTo, DiploUIStateTypes e
 {
 	if(DropForIdleHuman(eTo)) return true;
 	if(!McpPlayedByModel(eTo)) return false;
-	Record(eTo, eFrom, eState, szMessage, iExtraGameData, NULL);
+	Record(eTo, eFrom, eState, szMessage, iExtraGameData, NULL, NULL);
 	return true;
 }
 
 bool McpInterceptDealRequest(PlayerTypes eFrom, PlayerTypes eTo, const CvDeal* pDeal, DiploUIStateTypes eState, const char* szMessage)
 {
-	if(DropForIdleHuman(eTo)) return true;
+	CvDeal renewed;
+	if(DropForIdleHuman(eTo))
+	{
+		TakeRenewalMark(eFrom, eTo, renewed);
+		return true;
+	}
 	if(!McpPlayedByModel(eTo)) return false;
-	Record(eTo, eFrom, eState, szMessage, -1, pDeal);
+	bool bRenews = TakeRenewalMark(eFrom, eTo, renewed);
+	Record(eTo, eFrom, eState, szMessage, -1, pDeal, bRenews ? &renewed : NULL);
 	return true;
 }
 
@@ -904,7 +1103,9 @@ void McpResetDiploRequests()
 	for(int i = 0; i < MAX_MAJOR_CIVS; ++i)
 	{
 		int n = RequestsFor((PlayerTypes)i);
-		if(n > 0) McpBridge::Get().LogLineFor(i, MCP_LOG_DIPLOMACY, McpFormat("%d request(s) from other leaders were still waiting when a game was loaded and are gone; a leader who still wants something will ask again", n));
+		if(n > 0) McpBridge::Get().LogLineFor(i, MCP_LOG_DIPLOMACY, McpFormat("%d request(s) from other leaders were still waiting when a game was loaded and are gone; a leader may ask again", n));
+		// The game does not save its own waiting offers either, so a renewal mark in a loaded game belongs to none.
+		if(GET_PLAYER((PlayerTypes)i).isEverAlive()) GET_PLAYER((PlayerTypes)i).GetDiplomacyAI()->ClearDealToRenew();
 	}
 	s_requests.clear();
 	s_seq = 0;
@@ -984,9 +1185,8 @@ MCP_TOOL(ToolRespondToRequest)
 	{
 		if(choice == "accept")
 		{
-			CvGameDeals* pDeals = GC.getGame().GetGameDeals();
-			pDeals->AddProposedDeal(r->deal);
-			if(!pDeals->FinalizeDeal(r->deal.m_eFromPlayer, r->deal.m_eToPlayer, true)) { err = "the deal could not be completed; something in it is no longer available"; EraseRequest(r->id); return JVal(); }
+			std::string why = AcceptRequestDeal(me, *r);
+			if(!why.empty()) { err = why; EraseRequest(r->id); return JVal(); }
 			o["deal"] = DealJson(r->deal);
 		}
 		else if(choice == "decline")
@@ -1111,23 +1311,8 @@ MCP_TOOL(ToolMakePeace)
 		err = "they are not willing to make peace yet";
 		return JVal();
 	}
-	// DoEqualizeDealWithHuman rebuilds a peace deal from scratch; it only needs the
-	// treaty items to recognise one, and the price it reads from the cache seeded here.
-	CvDeal valuation = NewDeal(me->GetID(), other->GetID());
-	int iTheyGive = 0, iWeGive = 0;
-	if(eOffer > PEACE_TREATY_WHITE_PEACE)
-	{
-		ai->DoAddItemsToDealForPeaceTreaty(me->GetID(), &valuation, eOffer, true);
-		ai->GetDealValue(&valuation, iTheyGive, iWeGive, false);
-		ai->SetCachedValueOfPeaceWithHuman(-iTheyGive);
-	}
-	else if(eAccept > PEACE_TREATY_WHITE_PEACE)
-	{
-		ai->DoAddItemsToDealForPeaceTreaty(me->GetID(), &valuation, eAccept, false);
-		ai->GetDealValue(&valuation, iTheyGive, iWeGive, false);
-		ai->SetCachedValueOfPeaceWithHuman(iWeGive);
-	}
-	else ai->SetCachedValueOfPeaceWithHuman(0);
+	PeacePriceSeeded price(me, *other, true);
+	// DoEqualizeDealWithHuman rebuilds a peace deal from scratch; it only needs the treaty items to recognise one.
 	deal.AddPeaceTreaty(other->GetID(), dur);
 	deal.AddPeaceTreaty(me->GetID(), dur);
 	bool bGood = false, bCant = false;

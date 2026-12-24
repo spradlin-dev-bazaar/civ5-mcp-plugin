@@ -25,6 +25,8 @@
 #define MCP_GAME_IDLE_MS 3000
 #define MCP_WAIT_DEFAULT_SECONDS 25.0
 #define MCP_WAIT_MAX_SECONDS 55.0
+#define MCP_WAIT_POLL_MS 250
+#define MCP_ANSWER_GRACE_MS (4 * MCP_WAIT_POLL_MS) // a waiting call sees the shutdown in time to send its answer
 #define MCP_MAX_LOG_ENTRIES 2000
 #define MCP_MAX_POPUPS 200                     // kept per player
 #define MCP_SESSION_IDLE_MS (2 * 60 * 1000)    // no request for this long: the model has most likely gone
@@ -491,7 +493,7 @@ void McpBridge::Impl::Shutdown()
 		LeaveCriticalSection(&lock);
 
 		// Left allocated when a thread outlives the join; Bazaar then keeps this DLL loaded.
-		if(pServer->Stop(MCP_JOB_TIMEOUT_MS + 5000)) delete pServer;
+		if(pServer->Stop(MCP_ANSWER_GRACE_MS, MCP_JOB_TIMEOUT_MS + 5000)) delete pServer;
 		pServer = NULL;
 	}
 }
@@ -1085,7 +1087,7 @@ picojson::value McpBridge::Impl::CallTool(const std::string& token, const std::s
 		Flags(token, bMyTurn, iSeqAtStart, bChatWaiting, iSeat);
 		while(!shuttingDown && !(GameRunning() && SessionWakes(token, iSeqAtStart)) && GetTickCount() - start < (DWORD)(timeout * 1000.0))
 		{
-			Sleep(250);
+			Sleep(MCP_WAIT_POLL_MS);
 			KeepAlive(token);
 		}
 	}
@@ -1131,7 +1133,7 @@ picojson::value McpBridge::Impl::AdvanceRound(const std::string& token, const pi
 			if(!error.empty()) { bIsError = true; return picojson::value(error); }
 			bSkipped = true;
 		}
-		Sleep(bTurnEnded ? 250 : 100);
+		Sleep(bTurnEnded ? MCP_WAIT_POLL_MS : 100);
 		KeepAlive(token);
 	}
 	picojson::object none;

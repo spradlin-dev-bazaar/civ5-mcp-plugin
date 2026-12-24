@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import types
@@ -19,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import release  # noqa: E402
 
 HEADER = '#pragma once\n#define MCP_SERVER_VERSION "0.2.3"\n'
-SENTENCE = "Requires Bazaar 0.4.0 or newer."
+SENTENCE = "Runs on Bazaar 0.4.0 or a later 0.4 release."
 RELEASE_SENTENCE = "This is MCP Server for Bazaar 0.2.3, built with the Bazaar 0.4.1 SDK."
 PROJECT = (
     "<Name>MCP Server for Bazaar</Name>\n<ModVersion>3</ModVersion>\n<Description>Plays Civ V. %s %s</Description>"
@@ -27,6 +28,15 @@ PROJECT = (
 )
 WORKSHOP = "[h1]MCP Server for Bazaar[/h1]\nPlays Civ V.\n\n%s\n" % SENTENCE
 VERSION = release.Version("0.2.3", "0.4.0", "0.4.1")
+REAL_STEAM_BAZAAR_API = release.STEAM_BAZAAR_API
+
+
+def setUpModule():
+    patcher = mock.patch.object(release, "STEAM_BAZAAR_API", VERSION.api)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 MODINFO = """<Mod id="x" version="3">
   <Properties><Description>Plays Civ V. %s %s</Description><AffectsSavedGames>1</AffectsSavedGames></Properties>
   <Files><File md5="0" import="0">MCPServer.dll</File><File md5="0" import="0">LLMLog.lua</File></Files>
@@ -67,6 +77,16 @@ def fake_dll(exports, magic=0x10B):
 
 
 PLUGIN_DLL = fake_dll({"CivPluginApiVersion": struct.pack("<ii", 0, 4), "CivPluginEntry": b"code"})
+
+VERSION_0_6 = release.Version("0.2.3", "0.6.0", "0.6.1")
+
+
+def for_bazaar(text, bazaar, line, sdk):
+    return text.replace("0.4.0 or a later 0.4", "%s or a later %s" % (bazaar, line)).replace("0.4.1 SDK", sdk + " SDK")
+
+
+PROJECT_0_6 = for_bazaar(PROJECT, "0.6.0", "0.6", "0.6.1")
+MODINFO_0_6 = for_bazaar(MODINFO, "0.6.0", "0.6", "0.6.1").replace("<UpdateDatabase>MCPServer.sql</UpdateDatabase>", "")
 
 
 class VersionFileTest(unittest.TestCase):
@@ -118,7 +138,8 @@ class VersionFileTest(unittest.TestCase):
     def test_this_repository_agrees_with_itself(self):
         version = release.parse_version(release.read_text(release.VERSION_FILE))
         texts = [release.read_text(p) for p in (release.VERSION_HEADER, release.PROJECT, release.WORKSHOP_TEXT)]
-        self.assertEqual(release.disagreements(version, *texts), [], "run python tools/release.py check")
+        with mock.patch.object(release, "STEAM_BAZAAR_API", REAL_STEAM_BAZAAR_API):
+            self.assertEqual(release.disagreements(version, *texts), [], "run python tools/release.py check")
 
 
 class AgreementTest(unittest.TestCase):
@@ -143,10 +164,10 @@ class AgreementTest(unittest.TestCase):
         self.assert_one_problem_naming("ModVersion", project=PROJECT.replace("<ModVersion>3", "<ModVersion>2"))
 
     def test_a_description_naming_another_bazaar_is_named(self):
-        self.assert_one_problem_naming("Requires Bazaar 0.4.0", project=PROJECT.replace("0.4.0", "0.3.0"))
+        self.assert_one_problem_naming("Runs on Bazaar 0.4.0", project=PROJECT.replace("0.4.0", "0.3.0"))
 
     def test_a_description_with_half_the_sentence_is_named(self):
-        self.assert_one_problem_naming("Requires Bazaar 0.4.0", project=PROJECT.replace(" or newer", ""))
+        self.assert_one_problem_naming("Runs on Bazaar 0.4.0", project=PROJECT.replace(" or a later 0.4 release", ""))
 
     def test_a_description_naming_another_release_or_sdk_is_named(self):
         for old, new in (("Bazaar 0.2.3,", "Bazaar 0.2.2,"), ("0.4.1 SDK", "0.4.0 SDK"), (" " + RELEASE_SENTENCE, "")):
@@ -154,7 +175,7 @@ class AgreementTest(unittest.TestCase):
 
     def test_the_sentences_name_the_whole_versions(self):
         version = release.Version("0.2.3", "0.4.2", "0.4.5")
-        self.assertEqual(release.bazaar_sentence(version), "Requires Bazaar 0.4.2 or newer.")
+        self.assertEqual(release.bazaar_sentence(version), "Runs on Bazaar 0.4.2 or a later 0.4 release.")
         self.assertEqual(
             release.release_sentence(version, "MCP Server for Bazaar"),
             "This is MCP Server for Bazaar 0.2.3, built with the Bazaar 0.4.5 SDK.",
@@ -248,7 +269,7 @@ class SdkFolderTest(unittest.TestCase):
 
 
 class PackageTest(unittest.TestCase):
-    def problems(self, modinfo=MODINFO, dll=PLUGIN_DLL, sql=SQL, leave_out=(), modinfo_count=1):
+    def problems(self, modinfo=MODINFO, dll=PLUGIN_DLL, sql=SQL, leave_out=(), modinfo_count=1, version=VERSION):
         with tempfile.TemporaryDirectory() as root:
             folder = os.path.join(root, "unpacked [v 3]")
             os.makedirs(folder)
@@ -262,7 +283,7 @@ class PackageTest(unittest.TestCase):
             if dll is not None:
                 with open(os.path.join(folder, "MCPServer.dll"), "wb") as f:
                     f.write(dll)
-            return release.package_problems(folder, VERSION, "MCP Server for Bazaar")
+            return release.package_problems(folder, version, "MCP Server for Bazaar")
 
     def assert_one_problem_naming(self, word, **kwargs):
         problems = self.problems(**kwargs)
@@ -286,7 +307,7 @@ class PackageTest(unittest.TestCase):
         self.assert_one_problem_naming("mod version", modinfo=MODINFO.replace('version="3"', 'version="2"'))
 
     def test_a_description_naming_another_bazaar_is_named(self):
-        self.assert_one_problem_naming("Requires Bazaar 0.4.0", modinfo=MODINFO.replace("0.4.0", "0.3.0"))
+        self.assert_one_problem_naming("Runs on Bazaar 0.4.0", modinfo=MODINFO.replace("0.4.0", "0.3.0"))
 
     def test_a_description_naming_another_release_or_sdk_is_named(self):
         for old, new in (("Bazaar 0.2.3,", "Bazaar 0.2.2,"), ("0.4.1 SDK", "0.4.0 SDK"), (" " + RELEASE_SENTENCE, "")):
@@ -306,6 +327,20 @@ class PackageTest(unittest.TestCase):
         for insert in ("INSERT OR IGNORE INTO DllPlugins", 'INSERT INTO "DllPlugins"', "insert into DllPlugins"):
             self.assertEqual(self.problems(sql=CREATE_TABLE + insert + " (File) VALUES ('MCPServer.dll');\n"), [])
 
+    def test_a_plugin_for_bazaar_0_5_still_needs_the_database_update(self):
+        version = release.Version("0.2.3", "0.5.0", "0.5.3")
+        modinfo = for_bazaar(MODINFO, "0.5.0", "0.5", "0.5.3")
+        dll = fake_dll({"CivPluginApiVersion": struct.pack("<ii", 0, 5)})
+        self.assertEqual(self.problems(modinfo=modinfo, dll=dll, version=version), [])
+        problems = self.problems(modinfo=modinfo, dll=dll, sql=CREATE_TABLE, version=version)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("DllPlugins", problems[0])
+
+    def test_a_plugin_for_bazaar_0_6_needs_no_database_update(self):
+        dll = fake_dll({"CivPluginApiVersion": struct.pack("<ii", 0, 6)})
+        problems = self.problems(modinfo=MODINFO_0_6, dll=dll, leave_out=("MCPServer.sql",), version=VERSION_0_6)
+        self.assertEqual(problems, [])
+
     def test_a_dll_built_for_another_api_is_named(self):
         self.assert_one_problem_naming("API 0.3", dll=fake_dll({"CivPluginApiVersion": struct.pack("<ii", 0, 3)}))
 
@@ -315,6 +350,15 @@ class ReleaseFolderTest(unittest.TestCase):
         civ5mod, symbols = release.release_files(VERSION, PROJECT)
         self.assertEqual(os.path.basename(civ5mod), "MCP-Server-for-Bazaar-0.2.3.civ5mod")
         self.assertEqual(os.path.basename(symbols), "MCP-Server-for-Bazaar-0.2.3-symbols.zip")
+
+    def test_release_files_have_no_brackets_in_their_names(self):
+        project = PROJECT.replace("<Name>MCP Server for Bazaar", "<Name>MCP Server (Bazaar 0.6)")
+        civ5mod, _ = release.release_files(VERSION, project)
+        self.assertEqual(os.path.basename(civ5mod), "MCP-Server-Bazaar-0.6-0.2.3.civ5mod")
+
+    def test_a_newer_bazaar_version_s_release_has_its_own_folder(self):
+        self.assertEqual(os.path.basename(release.release_folder(VERSION)), "0.2.3")
+        self.assertEqual(os.path.basename(release.release_folder(VERSION_0_6)), "0.2.3-bazaar0.6")
 
     def test_a_rebuild_removes_only_what_a_build_writes(self):
         with tempfile.TemporaryDirectory() as out:
@@ -380,6 +424,28 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(self.built, [])
 
 
+class BuildCommandTest(unittest.TestCase):
+    def test_build_cmd_gets_the_sdk_as_its_argument_and_as_bazaar_sdk(self):
+        runs = []
+
+        def run(command, env):
+            runs.append((command, env["BAZAAR_SDK"]))
+            open(package, "w").close()
+            return types.SimpleNamespace(returncode=0)
+
+        with tempfile.TemporaryDirectory() as folder:
+            package = os.path.join(folder, "MCP Server for Bazaar (v 3).civ5mod")
+            with (
+                mock.patch.object(release, "BUILD_OUT", os.path.join(folder, "out")),
+                mock.patch.object(release, "BUILD_CMD", r"C:\the plugin\build.cmd"),
+                mock.patch.object(release.subprocess, "run", run),
+            ):
+                release.run_build_cmd(r"C:\sdk\Bazaar SDK", package)
+        self.assertEqual(
+            runs, [('cmd /s /c ""C:\\the plugin\\build.cmd" "C:\\sdk\\Bazaar SDK""', r"C:\sdk\Bazaar SDK")]
+        )
+
+
 GOOD_INFO = {"commit": "abc", "clean": True, "downloaded_sdk": True}
 GOOD_STATE = release.ReleaseState(
     branch="main",
@@ -390,6 +456,7 @@ GOOD_STATE = release.ReleaseState(
     github_release=None,
     tags=["v0.1.1", "v0.2.2"],
     missing=[],
+    history=None,
 )
 NOTES = "%s\n\nFirst release." % SENTENCE
 
@@ -458,6 +525,158 @@ class PublishCommandTest(unittest.TestCase):
             _, create = self.commands(version=version)
             self.assertNotIn("--draft", create)
             self.assertNotIn("--prerelease", create)
+
+
+REPEAT_STATE = GOOD_STATE._replace(
+    branch="bazaar-0.6", tags=["v0.2.2", "v0.2.3", "v0.2.2-bazaar0.6"], history=release.MainHistory(True, 0)
+)
+NOTES_0_6 = for_bazaar(NOTES, "0.6.0", "0.6", "0.6.1")
+
+
+class RepeatTest(unittest.TestCase):
+    def problems(self, tags=REPEAT_STATE.tags, holds_release=True, later_commits=0):
+        return release.repeat_problems(VERSION_0_6, tags, release.MainHistory(holds_release, later_commits))
+
+    def assert_one_problem_naming(self, words, **kwargs):
+        problems = self.problems(**kwargs)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(words, problems[0])
+
+    def test_its_tag_and_branch_name_the_bazaar_version(self):
+        self.assertEqual(release.release_tag(VERSION_0_6), "v0.2.3-bazaar0.6")
+        self.assertEqual(release.release_branch(VERSION_0_6), "bazaar-0.6")
+        self.assertEqual((release.release_tag(VERSION), release.release_branch(VERSION)), ("v0.2.3", "main"))
+
+    def test_a_branch_holding_main_s_release_passes(self):
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(self.problems(tags=["v0.2.3"]), [])
+
+    def test_main_s_release_comes_first(self):
+        self.assertEqual(
+            self.problems(tags=["v0.2.2"]),
+            ["v0.2.3 is not released from main; release it there first, then merge its tag into this branch"],
+        )
+
+    def test_the_branch_must_hold_main_s_release_and_nothing_after_it(self):
+        self.assert_one_problem_naming("does not hold v0.2.3", holds_release=False)
+        self.assert_one_problem_naming("holds 2 commits that main made after v0.2.3, so it holds more", later_commits=2)
+        self.assert_one_problem_naming("holds 1 commit that main made after v0.2.3", later_commits=1)
+
+    def test_a_release_tagged_here_waits_for_main_s_next_release(self):
+        problems = self.problems(tags=["v0.2.3", "v0.2.3-bazaar0.6"])
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("release again after main's next release", problems[0])
+        self.assertIn("git tag -d v0.2.3-bazaar0.6", problems[0])
+        self.assertEqual(self.problems(tags=["v0.2.3", "v0.2.3-bazaar0.7"]), [])
+
+    def test_the_workshop_description_is_not_checked(self):
+        self.assertEqual(release.disagreements(VERSION_0_6, HEADER, PROJECT_0_6, WORKSHOP), [])
+
+    def test_a_workshop_description_for_its_bazaar_version_means_steam_moved_on(self):
+        workshop = for_bazaar(WORKSHOP, "0.6.0", "0.6", "0.6.1")
+        (problem,) = release.disagreements(VERSION_0_6, HEADER, PROJECT_0_6, workshop)
+        self.assertIn("STEAM_BAZAAR_API names Bazaar 0.4 as the one on Steam", problem)
+
+    def test_it_publishes_from_its_own_branch(self):
+        self.assertEqual(release.publish_problems(VERSION_0_6, GOOD_INFO, REPEAT_STATE, NOTES_0_6), [])
+        for state, words in (
+            (REPEAT_STATE._replace(branch="main"), "this is not bazaar-0.6"),
+            (REPEAT_STATE._replace(origin_head="def"), "bazaar-0.6 is not the same as GitHub's bazaar-0.6"),
+        ):
+            self.assertEqual(release.publish_problems(VERSION_0_6, GOOD_INFO, state, NOTES_0_6), [words])
+
+    def test_a_published_release_waits_for_main_s_next_release(self):
+        state = REPEAT_STATE._replace(github_release="published", remote_tag="abc")
+        problems = release.publish_problems(VERSION_0_6, GOOD_INFO, state, NOTES_0_6)
+        self.assertEqual(problems, ["v0.2.3-bazaar0.6 is already released; release again after main's next release"])
+
+    def test_it_publishes_a_pre_release_of_its_own_tag(self):
+        push, create = release.publish_commands(VERSION_0_6, REPEAT_STATE, ("a.civ5mod",), "Title", "notes.md")
+        self.assertEqual(push, ["git", "push", "origin", "abc:refs/tags/v0.2.3-bazaar0.6"])
+        self.assertEqual(create[:4], ["gh", "release", "create", "v0.2.3-bazaar0.6"])
+        self.assertIn("--prerelease", create)
+
+    def test_it_never_goes_to_the_workshop(self):
+        self.assertEqual(
+            release.workshop_problems(VERSION_0_6, REPEAT_STATE._replace(github_release="published")),
+            ["releases from bazaar-0.6 go on GitHub only, never to the Steam Workshop"],
+        )
+
+
+GIT_LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+
+
+class MainHistoryTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = folder.name
+        self.time = 1700000000
+        self.git("init", "-q", "-b", "main")
+        self.commit("base")
+
+    def git(self, *args):
+        self.time += 3600
+        date = "@%d +0000" % self.time
+        env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_DATE=date)
+        env.update(GIT_COMMITTER_DATE=date, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid")
+        env.update(GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid")
+        subprocess.run(["git"] + list(args), cwd=self.repo, env=env, check=True, capture_output=True)
+
+    def commit(self, message):
+        self.git("commit", "-q", "--allow-empty", "-m", message)
+
+    def release_on_main(self):
+        self.git("switch", "-q", "main")
+        self.commit("release")
+        self.git("tag", "v0.2.3")
+
+    def port_from(self, start):
+        self.git("switch", "-q", "-c", "bazaar-0.6", start)
+        self.commit("port")
+
+    def history(self, version=VERSION_0_6, tags=("v0.2.3",)):
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        outside_git = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION}
+        with mock.patch.object(release, "REPO", self.repo), mock.patch.dict(os.environ, outside_git, clear=True):
+            return release.main_history(version, list(tags))
+
+    def test_a_branch_made_from_the_release_holds_it_and_nothing_later(self):
+        self.release_on_main()
+        self.commit("later on main")
+        self.port_from("v0.2.3")
+        self.assertEqual(self.history(), (True, 0))
+
+    def test_main_s_later_work_merged_into_the_branch_is_counted(self):
+        self.release_on_main()
+        self.commit("later on main")
+        self.port_from("v0.2.3")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assertEqual(self.history(), (True, 1))
+
+    def test_a_branch_from_before_the_release_does_not_hold_it(self):
+        self.port_from("main")
+        self.release_on_main()
+        self.git("switch", "-q", "bazaar-0.6")
+        self.assertEqual(self.history().holds_release, False)
+
+    def test_a_fix_merged_into_both_after_the_release_is_counted(self):
+        self.git("switch", "-q", "-c", "fix")
+        self.commit("fix, older than the release")
+        self.release_on_main()
+        self.port_from("v0.2.3")
+        self.git("merge", "-q", "--no-edit", "fix")
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--no-edit", "fix")
+        self.git("switch", "-q", "bazaar-0.6")
+        self.assertEqual(self.history(), (True, 1))
+
+    def test_there_is_none_on_the_steam_line_or_before_main_s_release(self):
+        self.release_on_main()
+        self.port_from("v0.2.3")
+        self.assertIsNone(self.history(tags=()))
+        self.assertIsNone(self.history(version=VERSION))
 
 
 CHANGES = """[b]0.2.4[/b]

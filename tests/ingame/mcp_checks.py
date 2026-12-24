@@ -586,8 +586,8 @@ def works_and_the_empire(c):
     mods = c.answers("mods", "mods")
     c.equal(
         "mods lists Bazaar, its bootstrap and this plugin",
-        [without_version(m["name"]) for m in mods["mods"]],
-        ["Bazaar Multi-DLL Mod Loader", "Bazaar - VMC Bootstrap (required)", "MCP Server for Bazaar"],
+        sorted(without_version(m["name"]) for m in mods["mods"]),
+        ["Bazaar - VMC Bootstrap (required)", "Bazaar Multi-DLL Mod Loader", "MCP Server for Bazaar"],
     )
     descriptions = [m["description"] for m in mods["mods"]]
     c.check(

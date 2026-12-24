@@ -5,19 +5,27 @@
     python tools/release.py publish --notes FILE
     python tools/release.py workshop
 
-check: every copy of the version agrees with VERSION, and the release number follows the last release tagged here.
+check: every copy of the version agrees with VERSION, and the release number follows the last release tagged here, or,
+on a branch for a newer Bazaar version, repeats a release from main (see below).
 build: builds the DLL and its .civ5mod from scratch against the SDK of the Bazaar release on VERSION's sdk line,
 downloaded from GitHub, or against a local SDK folder for a trial build, then checks what went into the package. Output
 goes to Build\\release.
 publish: fetches GitHub's tags, pushes the release's tag and publishes the GitHub release with the package, its debug
-symbols and the given notes. It refuses a build made with --sdk or from anything but a clean, pushed main. If it stops
-after pushing the tag, it says how to finish: delete any half-made draft on GitHub, then run it again.
+symbols and the given notes. It refuses a build made with --sdk, and a build from anything but a clean copy of the
+release's branch that matches GitHub's. If it stops after pushing the tag, it says how to finish: delete any half-made
+draft on GitHub, then run it again.
 workshop: downloads the package published on GitHub and uploads it to the plugin's Steam Workshop item, with the
 release's section of docs\\steam-workshop-changes.txt as the change note and docs\\steam-workshop-description.txt as
 the description, then checks that Steam shows the new file. It refuses when the item already holds that file. It needs
 Steam running and signed in to the account that owns the item, and the Sid Meier's Civilization V SDK installed from
 Steam: tools\\workshop\\upload.cpp, a copy of Bazaar's uploader, makes ModBuddy's calls through ModBuddy's own
 steam_api.dll.
+
+main releases the plugin for the Bazaar version on Steam, which STEAM_BAZAAR_API names. A branch named bazaar-X.Y builds
+the plugin for a newer Bazaar version, X.Y, which is not on Steam yet, and its VERSION names that version. A release
+from that branch has the number of a release from main and holds that release's code, with nothing later from main. It
+goes on GitHub as a pre-release tagged v<release>-bazaarX.Y, and never to the Steam Workshop. When Bazaar X.Y reaches
+Steam, set STEAM_BAZAAR_API to it in the change that moves main's VERSION to Bazaar X.Y.
 
 The steps around it are in .claude/skills/release. Building needs Visual C++ 2008, so a release is made on the
 developer's machine.
@@ -51,8 +59,11 @@ BUILD_OUT = os.path.join(REPO, "MCPServer", "src", "out")
 PACKAGES = os.path.join(REPO, "MCPServer", "Packages")
 OUT = os.path.join(REPO, "Build", "release")
 PLUGIN_REPO = "spradlin-dev-bazaar/civ5-mcp-plugin"
+STEAM_BRANCH = "main"
+STEAM_BAZAAR_API = (0, 5)
 BAZAAR_REPO = "spradlin-dev-bazaar/civ5-bazaar"
 SDK_ASSET = "*SDK*.zip"
+DLLPLUGINS_LAST_API = (0, 5)
 # libarchive, which reads the 7z format ModBuddy's packages use; Git's tar does not.
 WINDOWS_TAR = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe")
 
@@ -96,8 +107,9 @@ class Version(collections.namedtuple("Version", "release bazaar sdk")):
 
 
 ReleaseState = collections.namedtuple(
-    "ReleaseState", "branch clean head origin_head remote_tag github_release tags missing"
+    "ReleaseState", "branch clean head origin_head remote_tag github_release tags missing history"
 )
+MainHistory = collections.namedtuple("MainHistory", "holds_release later_commits")
 
 
 def read_text(path):
@@ -129,11 +141,31 @@ def parse_version(text):
 
 
 def bazaar_sentence(version):
-    return "Requires Bazaar %s or newer." % version.bazaar
+    return "Runs on Bazaar %s or a later %d.%d release." % (version.bazaar, version.api[0], version.api[1])
 
 
 def release_sentence(version, name):
     return "This is %s %s, built with the Bazaar %s SDK." % (name, version.release, version.sdk)
+
+
+def steam_line(version):
+    return version.api == STEAM_BAZAAR_API
+
+
+def release_branch(version):
+    return STEAM_BRANCH if steam_line(version) else "bazaar-%d.%d" % version.api
+
+
+def release_tag(version):
+    if steam_line(version):
+        return "v" + version.release
+    return "v%s-bazaar%d.%d" % (version.release, version.api[0], version.api[1])
+
+
+def next_release_advice(version):
+    if steam_line(version):
+        return "raise VERSION for the next release"
+    return "release again after %s's next release" % STEAM_BRANCH
 
 
 def mod_name(project):
@@ -159,8 +191,14 @@ def disagreements(version, header, project, workshop):
     for sentence in (bazaar_sentence(version), release_sentence(version, mod_name(project))):
         if not description or sentence not in description.group(1):
             problems.append("MCPServer.civ5proj's description does not say %r" % sentence)
-    if bazaar_sentence(version) not in workshop:
+    if steam_line(version) and bazaar_sentence(version) not in workshop:
         problems.append("docs\\steam-workshop-description.txt does not say %r" % bazaar_sentence(version))
+    elif not steam_line(version) and bazaar_sentence(version) in workshop:
+        problems.append(
+            "docs\\steam-workshop-description.txt says %r, but STEAM_BAZAAR_API names Bazaar %d.%d as the one on Steam; "
+            "if Bazaar %d.%d is on Steam now, set STEAM_BAZAAR_API to it"
+            % (bazaar_sentence(version), STEAM_BAZAAR_API[0], STEAM_BAZAAR_API[1], version.api[0], version.api[1])
+        )
     return problems
 
 
@@ -185,6 +223,36 @@ def order_problems(release, tags):
     if new[:2] < last[:2]:
         problems.append("%d.%d goes below the last release's %d.%d" % (new[0], new[1], last[0], last[1]))
     return problems
+
+
+def repeat_problems(version, tags, history):
+    steam_tag = "v" + version.release
+    if steam_tag not in tags:
+        return [
+            "%s is not released from %s; release it there first, then merge its tag into this branch"
+            % (steam_tag, STEAM_BRANCH)
+        ]
+    problems = []
+    if not history.holds_release:
+        problems.append("this branch does not hold %s; merge its tag into this branch" % steam_tag)
+    elif history.later_commits:
+        count = history.later_commits
+        problems.append(
+            "this branch holds %d commit%s that %s made after %s, so it holds more than that release; %s"
+            % (count, "" if count == 1 else "s", STEAM_BRANCH, steam_tag, next_release_advice(version))
+        )
+    if release_tag(version) in tags:
+        problems.append(
+            "%s is tagged as released; %s, or, if it was never published, delete its tag here (git tag -d %s) and on "
+            "GitHub if it is there" % (release_tag(version), next_release_advice(version), release_tag(version))
+        )
+    return problems
+
+
+def line_problems(version, tags, history):
+    if steam_line(version):
+        return order_problems(version.release, tags)
+    return repeat_problems(version, tags, history)
 
 
 def exported_api_version(data):
@@ -245,7 +313,7 @@ def package_problems(folder, version, name):
         if not os.path.isfile(os.path.join(folder, name)):
             problems.append("the package has no %s" % name)
     sql = [read_text(os.path.join(folder, n)) for n in updates if os.path.isfile(os.path.join(folder, n))]
-    if not any(
+    if version.api <= DLLPLUGINS_LAST_API and not any(
         re.search(r"INSERT\s+(?:OR\s+\w+\s+)?INTO\s+[\"`\[]?DllPlugins\b[^;]*'MCPServer\.dll'", s, re.I) for s in sql
     ):
         problems.append("no database update in the package adds MCPServer.dll to DllPlugins, so Bazaar would skip it")
@@ -274,16 +342,22 @@ def release_state(releases, tag):
     return None
 
 
-def publish_problems(version, info, state, notes):
-    tag = "v" + version.release
-    # This release's own tag is judged by where it sits on GitHub, so a half-made release can be finished.
-    problems = order_problems(version.release, [t for t in state.tags if t != tag])
-    if state.branch != "main":
-        problems.append("this is not main")
+def branch_problems(state, branch):
+    problems = []
+    if state.branch != branch:
+        problems.append("this is not %s" % branch)
     if not state.clean:
         problems.append("there are uncommitted changes")
     if state.head != state.origin_head:
-        problems.append("main is not the same as GitHub's main")
+        problems.append("%s is not the same as GitHub's %s" % (branch, branch))
+    return problems
+
+
+def publish_problems(version, info, state, notes):
+    tag = release_tag(version)
+    # This release's own tag is judged by where it sits on GitHub, so a half-made release can be finished.
+    problems = line_problems(version, [t for t in state.tags if t != tag], state.history)
+    problems += branch_problems(state, release_branch(version))
     if info is None:
         problems.append("there is no build of %s; run build first" % version.release)
     else:
@@ -294,7 +368,7 @@ def publish_problems(version, info, state, notes):
     for name in state.missing:
         problems.append("the build has no %s; build again" % name)
     if state.github_release == "published":
-        problems.append("%s is already released; raise VERSION for the next release" % tag)
+        problems.append("%s is already released; %s" % (tag, next_release_advice(version)))
     elif state.github_release == "draft" and state.remote_tag == state.head:
         problems.append(
             "%s has a draft release on GitHub; check its files, then publish it there, "
@@ -311,8 +385,8 @@ def publish_problems(version, info, state, notes):
         )
     elif state.remote_tag and state.remote_tag != state.head:
         problems.append(
-            "%s is on GitHub at another commit; delete that tag there and here (git tag -d %s), or raise VERSION"
-            % (tag, tag)
+            "%s is on GitHub at another commit; delete that tag there and here (git tag -d %s), or %s"
+            % (tag, tag, next_release_advice(version))
         )
     if bazaar_sentence(version) not in notes:
         problems.append("the notes do not say %r" % bazaar_sentence(version))
@@ -320,23 +394,21 @@ def publish_problems(version, info, state, notes):
 
 
 def publish_commands(version, state, files, title, notes_file):
-    tag = "v" + version.release
+    tag = release_tag(version)
     push = None if state.remote_tag else ["git", "push", "origin", "%s:refs/tags/%s" % (state.head, tag)]
     # gh keeps the release a draft until every file is uploaded, so a failed upload never publishes half a release.
     create = ["gh", "release", "create", tag] + list(files) + ["--repo", PLUGIN_REPO, "--verify-tag"]
     create += ["--title", title, "--notes-file", notes_file]
+    if not steam_line(version):
+        create.append("--prerelease")
     return push, create
 
 
 def workshop_problems(version, state):
-    problems = []
+    if not steam_line(version):
+        return ["releases from %s go on GitHub only, never to the Steam Workshop" % release_branch(version)]
     # The change note and the description are read from here, so they must be the ones on GitHub's main.
-    if state.branch != "main":
-        problems.append("this is not main")
-    if not state.clean:
-        problems.append("there are uncommitted changes")
-    if state.head != state.origin_head:
-        problems.append("main is not the same as GitHub's main")
+    problems = branch_problems(state, STEAM_BRANCH)
     if state.github_release != "published":
         problems.append("v%s is not published on GitHub; publish it first" % version.release)
     return problems
@@ -392,19 +464,33 @@ def release_tags():
     return git("tag", "--list", "v*").split()
 
 
+def main_history(version, tags):
+    steam_tag = "v" + version.release
+    if steam_line(version) or steam_tag not in tags:
+        return None
+    commit = git("rev-parse", steam_tag + "^{commit}")
+    main = "origin/" + STEAM_BRANCH
+    # Counted by subtraction: with two merge bases, the range from the tag to merge-base(HEAD, main) can miss commits.
+    after_release = int(git("rev-list", "--count", main, "^" + commit))
+    not_here = int(git("rev-list", "--count", main, "^" + commit, "^HEAD"))
+    return MainHistory(git("merge-base", "HEAD", commit) == commit, after_release - not_here)
+
+
 def check():
     version = parse_version(read_text(VERSION_FILE))
     problems = disagreements(version, read_text(VERSION_HEADER), read_text(PROJECT), read_text(WORKSHOP_TEXT))
-    return version, problems + order_problems(version.release, release_tags())
+    tags = release_tags()
+    return version, problems + line_problems(version, tags, main_history(version, tags))
 
 
 def release_folder(version):
-    return os.path.join(OUT, version.release)
+    return os.path.join(OUT, release_tag(version)[len("v") :])
 
 
 def release_files(version, project):
     # Not ModBuddy's file name: GitHub rewrites the spaces and brackets in it.
-    base = os.path.join(release_folder(version), "%s-%s" % (mod_name(project).replace(" ", "-"), version.release))
+    name = re.sub(r"[^A-Za-z0-9.]+", "-", mod_name(project)).strip("-")
+    base = os.path.join(release_folder(version), "%s-%s" % (name, version.release))
     return base + ".civ5mod", base + "-symbols.zip"
 
 
@@ -455,7 +541,10 @@ def run_build_cmd(sdk, package):
         shutil.rmtree(BUILD_OUT)
     if os.path.exists(package):
         os.remove(package)
-    if subprocess.run(["cmd", "/c", BUILD_CMD], env=dict(os.environ, BAZAAR_SDK=sdk)).returncode != 0:
+    # Bazaar 0.5's build.cmd reads BAZAAR_SDK and later ones their first argument. One string with /s and outer quotes,
+    # because cmd /c strips the first and last quote from a command line that has more than two.
+    command = 'cmd /s /c ""%s" "%s""' % (BUILD_CMD, sdk)
+    if subprocess.run(command, env=dict(os.environ, BAZAAR_SDK=sdk)).returncode != 0:
         raise ReleaseError("build.cmd failed")
     if not os.path.isfile(package):
         raise ReleaseError("build.cmd made no %s" % package)
@@ -540,19 +629,22 @@ def build(sdk_folder):
 
 def current_state(version, files):
     # GitHub's tags win over local ones, which are left at an old commit when a release's tag is remade on GitHub.
-    git("fetch", "--quiet", "--tags", "--force", "origin", "main")
-    tag = "v" + version.release
+    branch = release_branch(version)
+    git("fetch", "--quiet", "--tags", "--force", "origin", *sorted({STEAM_BRANCH, branch}))
+    tag = release_tag(version)
     head, clean = tree_state()
+    tags = release_tags()
     releases = json.loads(gh("release", "list", "--repo", PLUGIN_REPO, "--json", "tagName,isDraft", "--limit", "1000"))
     return ReleaseState(
         branch=git("rev-parse", "--abbrev-ref", "HEAD"),
         clean=clean,
         head=head,
-        origin_head=git("rev-parse", "origin/main"),
+        origin_head=git("rev-parse", "origin/" + branch),
         remote_tag=remote_commit(git("ls-remote", "--tags", "origin", tag, tag + "^{}"), tag),
         github_release=release_state(releases, tag),
-        tags=release_tags(),
+        tags=tags,
         missing=[os.path.basename(f) for f in files if not os.path.isfile(f)],
+        history=main_history(version, tags),
     )
 
 
@@ -562,7 +654,7 @@ def publish(notes_file):
     notes = read_text(notes_file)
     version = parse_version(read_text(VERSION_FILE))
     project = read_text(PROJECT)
-    tag = "v" + version.release
+    tag = release_tag(version)
     files = release_files(version, project)
     state = current_state(version, files)
     problems = disagreements(version, read_text(VERSION_HEADER), project, read_text(WORKSHOP_TEXT))
@@ -691,7 +783,7 @@ def workshop():
     name = os.path.basename(release_files(version, project)[0])
     # A local rebuild makes another DLL, which the symbols published with the release would not match.
     with tempfile.TemporaryDirectory() as folder:
-        gh("release", "download", "v" + version.release, "--repo", PLUGIN_REPO, "--pattern", name, "--dir", folder)
+        gh("release", "download", release_tag(version), "--repo", PLUGIN_REPO, "--pattern", name, "--dir", folder)
         upload(os.path.join(folder, name), note, description)
 
 
@@ -714,8 +806,15 @@ def main(argv):
             version, problems = check()
             refuse(problems)
             print(
-                "%s %s (mod version %d), for Bazaar %s or newer, built with the Bazaar %s SDK"
-                % (mod_name(read_text(PROJECT)), version.release, version.mod, version.bazaar, version.sdk)
+                "%s %s (mod version %d, tag %s): %s It is built with the Bazaar %s SDK."
+                % (
+                    mod_name(read_text(PROJECT)),
+                    version.release,
+                    version.mod,
+                    release_tag(version),
+                    bazaar_sentence(version),
+                    version.sdk,
+                )
             )
         elif args.step == "build":
             build(args.sdk)

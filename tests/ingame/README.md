@@ -6,7 +6,7 @@
 python tests\ingame\run.py [--hold] [package.civ5mod or mod folder]
 ```
 
-Without an argument it checks the mod folder `MCPServer\build.cmd` made, and refuses if a source file changed after that build. It installs the build as a test build, with its mod version raised into the range Bazaar's checker keeps for test builds, so a copy of the released mod you have installed, such as Steam's, is never replaced. Given a package or a mod folder, it checks that one: use this for a release's package, and know that it takes the place of an installed copy of the same mod version for the run. Either way, the copy it installs also holds the reload check's small plugin (see below), and the plugin must report the release in `VERSION`.
+Without an argument it checks the mod folder `MCPServer\build.cmd` made, and refuses if a source file changed after that build. It installs the build as a test build, with its mod version raised into the range Bazaar's checker keeps for test builds, so a copy of the released mod you have installed, such as Steam's, is never replaced. Given a package or a mod folder, it checks that one: use this for a release's package, and know that it takes the place of an installed copy of the same mod version for the run. Either way, the copy it installs also holds the reload check's small plugin (see below). The plugin must report the release that `VERSION` names, or a check fails.
 
 A run takes about six minutes and prints PASS or FAIL for each check, then a one-line summary.
 
@@ -19,15 +19,17 @@ If `run.py` itself is killed part way, the checker carries on without it. While 
 3. Before handing the game back, `run.py` saves a picture of the game window to `Build\ingame\game.png`: if a check failed, it shows what was on screen.
 4. The checker takes the game back and checks in `Lua.log` that the plugin's UI closed the leader screen the checks opened. It also checks that the Great Work pop-up, the Who's Winning screen and the World Congress screens the checks acknowledged are closed, and that no leader screen is left open.
 5. It hands the game over again, and `reload_checks.py` checks what happens to connected models when Bazaar reloads the plugins. One model takes Songhai's seat and waits for its turn, and a second model only names itself. The check then loads `saves\mcp_reload.Civ5Save`, a game saved with a second plugin switched on, one that does nothing. That save lists different plugins from the running game, so Bazaar unloads every plugin and loads them again, the MCP plugin with them. The check makes sure that the waiting model is told why its wait ended, that both models have to name themselves again, and that a model can then take a seat in the loaded game.
-6. The checker takes the game back, closes it, puts back everything it changed in your Civilization V folder, and checks that no plugin crashed and that `Lua.log` has no Lua errors.
+6. The checker takes the game back, closes it, puts back everything it changed in your Civilization V folder, and checks that no plugin crashed and that `Lua.log` has no Lua errors. Until Bazaar's bug spradlin-dev-bazaar/civ5-bazaar#183 is fixed, the plugin's Lua functions fail after the reload in step 5, so a run with the reload check looks for Lua errors just before the reload instead.
 
 After `--hold`, the screen checks in step 4 and the reload check in step 5 are left out, because you have played on.
 
 ## Before the first run
 
-It needs what `bazaar_check\README.md` lists: Python 3.11 or newer, `EnableTuner = 1` and `LoggingEnabled = 1` in the game's `config.ini`, DirectX 11 chosen in Steam, and Bazaar with its VMC Bootstrap installed. Close Civilization V first.
+It needs what `bazaar_check\README.md` lists: Python 3.11 or newer, `EnableTuner = 1` and `LoggingEnabled = 1` in the game's `config.ini`, DirectX 11 chosen in Steam, and Bazaar 0.6, from its GitHub release, with its VMC Bootstrap installed. Close Civilization V first.
 
 Build the reload check's plugin with the folder of the Bazaar SDK that the plugin builds with, as in `tests\ingame\reload_plugin\build.cmd "C:\Bazaar 0.6 SDK"`. Like the plugin, it needs Visual C++ 2008. `run.py` refuses to start until it is built, and again after its source changes.
+
+This branch builds the plugin for Bazaar 0.6, and main builds it for Bazaar 0.5. After switching between them, delete `MCPServer\src\out` before you build. Otherwise the build keeps files compiled for the other Bazaar version, and the game crashes when it runs the plugin.
 
 If the game's Auto End Turn option is on, `run.py` switches it off before it starts the game, and leaves it off. With it on, the game ends a turn by itself as soon as no unit needs orders, before the checks end it, and the checks stop there. Switch it back on in the game's options when you play.
 
@@ -69,4 +71,4 @@ To find the next steps, run `python tests\ingame\run.py --hold`: after the check
 
 ## The checker
 
-`bazaar_check` is a copy of Bazaar's checker from the plugin template in the Bazaar 0.6 SDK. When a Bazaar release changes the checker, replace this copy with the one in that release's SDK. The scripts here use more of the copy than its checks. `mcp_checks.py` uses its tuner client, `tuner.py`, and `reload_checks.py` and `make_save.py` use its game client, `game.py`. `make_save.py` also calls `_through_load_screen`, a method that `game.py` uses only inside itself, so a new copy may change it without notice. After replacing the copy, run the checks once, and run `python tests\ingame\make_save.py --reload` to see that `make_save.py` still works: it takes a minute or two.
+`bazaar_check` is a copy of Bazaar's checker from the plugin template in the Bazaar 0.6 SDK. When a Bazaar release changes the checker, replace this copy with the one in that release's SDK. The scripts here use more of the copy than its checks. `mcp_checks.py` uses its tuner client, `tuner.py`. `reload_checks.py` and `make_save.py` use its game client, `game.py`. `run.py` and `make_save.py` use its file helpers, `files.py`. `make_save.py` also calls `_through_load_screen`, a method that `game.py` uses only inside itself, so a new copy may change it without notice. After replacing the copy, run the checks once, and check that the new `game.py` still has `_through_load_screen` with the same parameters.

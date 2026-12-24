@@ -48,16 +48,21 @@ AUTO_END_TURN_ON = re.compile(rb"^(SinglePlayerAutoEndTurnEnabled[ \t]*=[ \t]*)1
 sys.path.insert(0, HERE)
 import mcp_checks  # noqa: E402
 import reload_checks  # noqa: E402
-from bazaar_check import CheckError, files  # noqa: E402
+from bazaar_check import CheckError, files, runner  # noqa: E402
 
 RELOAD_PLUGIN_BUILT = os.path.join(RELOAD_SOURCE, "out", reload_checks.RELOAD_PLUGIN)
 # Loading the scenario's save with the reload plugin on would reload the plugins and add a notice to the scenario's game.
 CHECKS_TOML = """mods = [%(mod)s]
 plugin_order = ["MCPServer.dll", { file = %(reload_plugin)s, skip = true }]
+lua_errors_expected = %(lua_errors_expected)s
 
 [[steps]]
 plugin = "MCPServer.dll"
 status = "Loaded"
+
+[[steps]]
+plugin = %(reload_plugin)s
+status = "Skipped"
 
 [[steps]]
 load = %(save)s
@@ -91,6 +96,11 @@ what = "no leader screen is left open"
 # The reload check loads another save, so it comes after every check of the scenario's game.
 RELOAD_TOML = """
 [[steps]]
+log = "Lua.log"
+lacks = %(lua_error)s
+what = "Lua.log has no Lua errors before the reload"
+
+[[steps]]
 hand_over = %(hand_over)s
 """
 
@@ -117,9 +127,7 @@ def newest_source():
         p for p in glob.glob(os.path.join(CODE_SOURCE, "*")) if os.path.splitext(p)[1] in (".cpp", ".h", ".vcproj")
     ]
     paths += [
-        p
-        for p in glob.glob(os.path.join(MOD_SOURCE, "*"))
-        if os.path.splitext(p)[1] in (".lua", ".xml", ".sql", ".civ5proj")
+        p for p in glob.glob(os.path.join(MOD_SOURCE, "*")) if os.path.splitext(p)[1] in (".lua", ".xml", ".civ5proj")
     ]
     return max(paths, key=os.path.getmtime)
 
@@ -358,11 +366,16 @@ def main(argv):
                     "reload_plugin": toml_text(reload_checks.RELOAD_PLUGIN),
                     "save": toml_text(STAGED),
                     "hand_over": toml_text(HAND_OVER),
+                    # Until civ5-bazaar#183 is fixed, the plugin's Lua functions fail after the reload, so RELOAD_TOML
+                    # checks Lua.log before it.
+                    "lua_errors_expected": "false" if hold else "true",
                 }
             )
             if not hold:
                 f.write(CLOSED_CHECKS_TOML)
-                f.write(RELOAD_TOML % {"hand_over": toml_text(RELOAD_HAND_OVER)})
+                f.write(
+                    RELOAD_TOML % {"hand_over": toml_text(RELOAD_HAND_OVER), "lua_error": toml_text(runner.LUA_ERROR)}
+                )
                 hand_overs[RELOAD_HAND_OVER] = reload_while_handed_over
         auto_end_turn_off()
         with staged_save(SAVE, STAGED), staged_save(RELOAD_SAVE, RELOAD_STAGED), staged_chats():

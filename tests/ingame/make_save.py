@@ -1,5 +1,5 @@
-"""Makes the in-game checks' test saves for the Bazaar that the plugin's build depends on: Bazaar's checker starts the
-game with the build, and at its hand-over this script makes the save.
+"""Makes the test saves that the in-game checks load, for the Bazaar version that the plugin is built for. Bazaar's
+checker starts the game with the build and hands it over, and this script makes the save.
 
     python tests/ingame/make_save.py [--reload]
 

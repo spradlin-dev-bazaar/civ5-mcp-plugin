@@ -1,12 +1,13 @@
 """The reload check: loading a save whose plugins differ from the running game's makes Bazaar 0.6 unload every plugin and
 load them again, the MCP plugin with them, while models are connected to it."""
 
+import contextlib
 import threading
 import time
 import urllib.error
 
 import mcp_checks as m
-from bazaar_check import game
+from bazaar_check import CheckError, game
 
 MCP_PLUGIN, RELOAD_PLUGIN = "MCPServer.dll", "McpReloadCheck.dll"
 BOTH_LOADED = {MCP_PLUGIN: "Loaded", RELOAD_PLUGIN: "Loaded"}
@@ -45,7 +46,7 @@ def server_answers(mcp, seconds=120):
             time.sleep(2)
 
 
-def plugins_reload_under_models(c, g, save):
+def plugins_reload_under_models(c, g, save_name):
     m.start_session(c, "Reload", "1")
     taken = c.answers("take_seat Songhai", "take_seat", civ="Songhai")
     c.equal("the first model plays Songhai", taken["playing"], "Songhai")
@@ -53,14 +54,15 @@ def plugins_reload_under_models(c, g, save):
     thread, ended = waiting_for_turn(c)
     time.sleep(3)
     c.check("Songhai's model is still waiting when the save loads", thread.is_alive(), ended)
-    g.load(save)
+    g.load(save_name)
     thread.join(WAIT_SECONDS + 15)
     c.equal(
         "a wait under way when the plugins reload ends with the reason",
         ended,
         {"error": "Refused: the game is shutting down"},
     )
-    g.wait("Bazaar running the saved game's plugins", lambda: plugin_statuses(g) == BOTH_LOADED, 60)
+    with contextlib.suppress(CheckError):
+        g.wait("Bazaar running the saved game's plugins", lambda: plugin_statuses(g) == BOTH_LOADED, 60)
     c.equal("the saved game's plugins run", plugin_statuses(g), BOTH_LOADED)
     server_answers(other.mcp)
     other.equal(
@@ -86,7 +88,7 @@ def plugins_reload_under_models(c, g, save):
     other.equal("the reloaded plugin seats the model on Rome", taken["playing"], "Rome")
 
 
-def run(save, say):
+def run(save_name, say):
     """Plays the reload check on the game the checker hands over, which is the game mcp_checks.py leaves, and returns its
     results. The check takes Songhai's seat, so that game must still have Songhai, with no model in its seat."""
     c = m.Checks(m.Mcp())
@@ -94,7 +96,7 @@ def run(save, say):
     try:
         g.tuner.connect(60)
         print("plugins reload under models", flush=True)
-        plugins_reload_under_models(c, g, save)
+        plugins_reload_under_models(c, g, save_name)
     except m.StepStopped:
         pass
     except Exception as e:  # a missing field, a dropped connection or a game that did not load
